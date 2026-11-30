@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WhatsThat - Page-Aware AI Reading Assistant</title>
+    <style>
+      :root {
+        --primary: #0f172a;
+        --accent: #2563eb;
+        --bg: #f8fafc;
+        --card-bg: #ffffff;
+        --text: #1e293b;
+        --text-muted: #64748b;
+        --border: #e2e8f0;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        color: var(--text);
+        background-color: var(--bg);
+        line-height: 1.6;
+      }
+      header {
+        border-bottom: 1px solid var(--border);
+        background: #ffffff;
+        position: sticky;
+        top: 0;
+        z-index: 100;
+      }
+      .nav-container {
+        max-width: 1100px;
+        margin: 0 auto;
+        padding: 16px 24px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .logo {
+        font-size: 1.25rem;
+        font-weight: 800;
+        color: var(--primary);
+        text-decoration: none;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .nav-links {
+        display: flex;
+        gap: 20px;
+        align-items: center;
+      }
+      .nav-links a {
+        color: var(--text-muted);
+        text-decoration: none;
+        font-weight: 500;
+        font-size: 0.95rem;
+        transition: color 0.15s ease;
+      }
+      .nav-links a:hover {
+        color: var(--primary);
+      }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        background: var(--primary);
+        color: #ffffff;
+        padding: 10px 20px;
+        border-radius: 8px;
+        font-weight: 600;
+        font-size: 0.95rem;
+        text-decoration: none;
+        transition: all 0.15s ease;
+      }
+      .btn:hover {
+        background: #1e293b;
+        transform: translateY(-1px);
+      }
+      .btn-outline {
+        background: transparent;
+        color: var(--primary);
+        border: 1px solid var(--border);
+      }
+      .btn-outline:hover {
+        background: #f1f5f9;
+        border-color: #cbd5e1;
+      }
+      .hero {
+        max-width: 900px;
+        margin: 80px auto 60px;
+        text-align: center;
+        padding: 0 24px;
+      }
+      .badge {
+        display: inline-block;
+        padding: 4px 12px;
+        border-radius: 999px;
+        background: #eff6ff;
+        color: var(--accent);
+        font-size: 0.85rem;
+        font-weight: 600;
+        margin-bottom: 20px;
+      }
+      h1 {
+        font-size: 3rem;
+        font-weight: 800;
+        letter-spacing: -0.03em;
+        line-height: 1.15;
+        margin: 0 0 20px;
+        color: var(--primary);
+      }
+      .hero p {
+        font-size: 1.25rem;
+        color: var(--text-muted);
+        max-width: 680px;
+        margin: 0 auto 32px;
+      }
+      .hero-buttons {
+        display: flex;
+        justify-content: center;
+        gap: 16px;
+        flex-wrap: wrap;
+      }
+      .preview-container {
+        max-width: 900px;
+        margin: 0 auto 80px;
+        padding: 0 24px;
+      }
+      .preview-box {
+        background: #ffffff;
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        box-shadow: 0 20px 40px rgba(15, 23, 42, 0.08);
+        padding: 32px;
+        text-align: left;
+      }
+      .features {
+        max-width: 1100px;
+        margin: 0 auto 100px;
+        padding: 0 24px;
+      }
+      .features-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+        gap: 24px;
+      }
+      .feature-card {
+        background: var(--card-bg);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 24px;
+        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.03);
+      }
+      .feature-icon {
+        font-size: 1.75rem;
+        margin-bottom: 12px;
+      }
+      .feature-title {
+        font-size: 1.15rem;
+        font-weight: 700;
+        margin: 0 0 8px;
+        color: var(--primary);
+      }
+      .feature-desc {
+        font-size: 0.95rem;
+        color: var(--text-muted);
+        margin: 0;
+      }
+      footer {
+        border-top: 1px solid var(--border);
+        background: #ffffff;
+        padding: 40px 24px;
+        text-align: center;
+        font-size: 0.9rem;
+        color: var(--text-muted);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="nav-container">
+        <a href="#" class="logo">🔍 WhatsThat</a>
+        <div class="nav-links">
+          <a href="#features">Features</a>
+          <a href="#install">Install Guide</a>
+          <a href="privacy.html">Privacy Policy</a>
+          <a href="https://github.com/whatsthat/whatsthat" class="btn btn-outline">GitHub</a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <span class="badge">100% Free & Open Source</span>
+        <h1>Stop switching tabs to look up terms.</h1>
+        <p>
+          Highlight any unfamiliar word or phrase on any webpage. WhatsThat instantly streams a clear, page-aware AI explanation grounded in the surrounding context.
+        </p>
+        <div class="hero-buttons">
+          <a href="#install" class="btn">Get WhatsThat Free</a>
+          <a href="privacy.html" class="btn btn-outline">Read Privacy Guarantee</a>
+        </div>
+      </section>
+
+      <section class="preview-container">
+        <div class="preview-box">
+          <h3 style="margin-top: 0; color: #0f172a;">How it looks in your browser:</h3>
+          <p style="color: #475569; font-size: 0.95rem;">
+            When reading an article about cellular biology, you highlight <strong>"ribulose"</strong>:
+          </p>
+          <div style="background: #f8fafc; border: 1px solid #cbd5e1; border-radius: 10px; padding: 16px; margin-top: 16px;">
+            <div style="font-weight: 700; font-size: 0.9rem; margin-bottom: 8px; display: flex; justify-content: space-between;">
+              <span>WhatsThat</span>
+              <span style="font-size: 0.75rem; background: #e2e8f0; padding: 2px 6px; border-radius: 4px;">CACHED</span>
+            </div>
+            <p style="margin: 0 0 10px; font-size: 0.92rem; color: #1e293b;">
+              Ribulose is a 5-carbon organic sugar that serves as a key carbon-acceptor molecule during photosynthesis, allowing plants to fix atmospheric carbon dioxide into energy-rich sugars.
+            </p>
+            <div style="font-size: 0.78rem; background: #fefce8; border: 1px solid #fef08a; padding: 6px 10px; border-radius: 6px; color: #713f12;">
+              Based on: "carbon dioxide is fixed into organic compounds, such as ribulose bisphosphate (RuBP)"
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="features" class="features">
+        <div class="features-grid">
+          <div class="feature-card">
+            <div class="feature-icon">⚡</div>
+            <h3 class="feature-title">Real-Time Streaming</h3>
+            <p class="feature-desc">
+              Answers begin streaming instantly via Server-Sent Events (SSE). No long waits while reading.
+            </p>
+          </div>
+
+          <div class="feature-card">
+            <div class="feature-icon">🛡️</div>
+            <h3 class="feature-title">Strict Privacy-First</h3>
+            <p class="feature-desc">
+              Only sends the selected word and nearby paragraph. Automatically disables on bank, email, and password pages.
+            </p>
+          </div>
+
+          <div class="feature-card">
+            <div class="feature-icon">🎯</div>
+            <h3 class="feature-title">Grounded Citations</h3>
+            <p class="feature-desc">
+              Every explanation ends with an exact quote from the page. If the page doesn't have enough context, it asks a clarifying question rather than hallucinating.
+            </p>
+          </div>
+
+          <div class="feature-card">
+            <div class="feature-icon">💬</div>
+            <h3 class="feature-title">Side Panel Chat</h3>
+            <p class="feature-desc">
+              Click "Ask a follow-up" to transition smoothly from the floating popup into Chrome's full side panel chat without losing conversation history.
+            </p>
+          </div>
+
+          <div class="feature-card">
+            <div class="feature-icon">✨</div>
+            <h3 class="feature-title">Instant Simplification</h3>
+            <p class="feature-desc">
+              Stumbled on dense jargon? Click "Simplify" to re-explain the concept in plain, beginner-friendly everyday words.
+            </p>
+          </div>
+
+          <div class="feature-card">
+            <div class="feature-icon">💤</div>
+            <h3 class="feature-title">Idle Page Summarizer</h3>
+            <p class="feature-desc">
+              Idle on a long article for 3 minutes? A friendly, non-intrusive toast offers a 3–5 bullet summary so you never lose your place.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section id="install" class="features" style="text-align: center;">
+        <h2 style="font-size: 2rem; margin-bottom: 12px; color: var(--primary);">Get Started in 60 Seconds</h2>
+        <p style="color: var(--text-muted); margin-bottom: 30px;">Works on Chrome, Edge, Brave, and Firefox.</p>
+
+        <div style="max-width: 600px; margin: 0 auto; text-align: left; background: #ffffff; border: 1px solid var(--border); padding: 24px; border-radius: 12px;">
+          <ol style="padding-left: 20px; line-height: 1.8; margin: 0;">
+            <li>Download the latest <strong>whatsthat-v0.1.0.zip</strong> from GitHub Releases.</li>
+            <li>Unzip the file into a folder on your computer.</li>
+            <li>In Chrome or Edge, navigate to <code>chrome://extensions</code>.</li>
+            <li>Turn on <strong>Developer mode</strong> in the top-right corner.</li>
+            <li>Click <strong>Load unpacked</strong> and select the unzipped <code>extension</code> folder.</li>
+          </ol>
+        </div>
+      </section>
+    </main>
+
+    <footer>
+      <p>© 2026 WhatsThat. Free, open source software under MIT License.</p>
+      <p><a href="privacy.html" style="color: var(--accent); text-decoration: none;">Privacy Policy</a> • <a href="https://github.com/whatsthat/whatsthat" style="color: var(--accent); text-decoration: none;">GitHub Repository</a></p>
+    </footer>
+  </body>
+</html>

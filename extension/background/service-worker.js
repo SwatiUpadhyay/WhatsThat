@@ -1,5 +1,9 @@
-// WhatsThat Background Service Worker
-// Acts as the safe bridge between web pages (content script) and our Python backend.
+// WhatsThat Background Service Worker (Phase 6)
+// Bridges content script/sidepanel with the Python backend, manages side panel opening,
+// and routes user ratings/feedback.
+
+// Central backend URL config (updated to the deployed URL in Phase 8).
+const BACKEND_BASE_URL = "http://127.0.0.1:8000";
 
 chrome.runtime.onInstalled.addListener((details) => {
   console.log("[WhatsThat] Service worker installed/updated:", details.reason);
@@ -19,9 +23,154 @@ chrome.runtime.onInstalled.addListener((details) => {
   }
 });
 
-// Message listener placeholder for Phase 2+ (content script <-> service worker).
+// Stream an explanation from /explain over a long-lived port to the content script or side panel.
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== "whatsthat-explain") {
+    return;
+  }
+
+  let abortController = null;
+  let portDisconnected = false;
+
+  const safePost = (payload) => {
+    if (!portDisconnected) {
+      try {
+        port.postMessage(payload);
+      } catch {
+        portDisconnected = true;
+      }
+    }
+  };
+
+  port.onDisconnect.addListener(() => {
+    portDisconnected = true;
+    if (abortController) {
+      abortController.abort();
+      abortController = null;
+    }
+  });
+
+  port.onMessage.addListener(async (message) => {
+    if (message?.type !== "EXPLAIN_REQUEST") {
+      return;
+    }
+
+    if (abortController) {
+      abortController.abort();
+    }
+    abortController = new AbortController();
+
+    try {
+      const response = await fetch(`${BACKEND_BASE_URL}/explain`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: abortController.signal,
+        body: JSON.stringify({
+          selected_text: message.payload?.selected_text || "",
+          surrounding_text: message.payload?.surrounding_text || "",
+          page_title: message.payload?.page_title || "",
+          page_url: message.payload?.page_url || "",
+          mode: message.payload?.mode || "explain",
+          history: message.payload?.history || [],
+          stream: true,
+        }),
+      });
+
+      if (!response.ok) {
+        let errorMessage = `Backend error (${response.status}). Please try again.`;
+        try {
+          const errData = await response.json();
+          if (errData?.detail) {
+            errorMessage = errData.detail;
+          }
+        } catch {
+          // Keep default errorMessage if response body is not JSON.
+        }
+        safePost({ type: "error", message: errorMessage });
+        return;
+      }
+
+      if (!response.body) {
+        safePost({ type: "error", message: "Empty response stream from WhatsThat backend." });
+        return;
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) {
+          break;
+        }
+
+        buffer += decoder.decode(value, { stream: true });
+        // Normalize CRLF if present so SSE frame splitting always works cleanly.
+        buffer = buffer.replace(/\r\n/g, "\n");
+        const frames = buffer.split("\n\n");
+        buffer = frames.pop() || "";
+
+        for (const frame of frames) {
+          const dataLines = frame
+            .split("\n")
+            .filter((line) => line.startsWith("data:"))
+            .map((line) => line.slice(5).trim());
+
+          if (dataLines.length === 0) {
+            continue;
+          }
+
+          try {
+            const eventData = JSON.parse(dataLines.join("\n"));
+            safePost(eventData);
+          } catch {
+            // Ignore malformed SSE lines cleanly.
+          }
+        }
+      }
+    } catch (error) {
+      if (error?.name === "AbortError") {
+        return;
+      }
+      safePost({
+        type: "error",
+        message: `Could not reach the WhatsThat backend at ${BACKEND_BASE_URL}. Make sure your local server is running.`,
+      });
+    }
+  });
+});
+
+// Handle requests from content scripts and side panel
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  console.log("[WhatsThat] Message received in service worker:", message?.type);
-  sendResponse({ ok: true, phase: 1 });
+  if (message?.type === "OPEN_SIDEPANEL") {
+    if (sender.tab?.id && chrome.sidePanel && chrome.sidePanel.open) {
+      chrome.sidePanel
+        .open({ tabId: sender.tab.id })
+        .then(() => sendResponse({ ok: true }))
+        .catch((err) => {
+          console.warn("[WhatsThat] Could not open side panel:", err);
+          sendResponse({ ok: false, error: err.message });
+        });
+      return true; // Keep message channel open for async response
+    }
+  }
+
+  if (message?.type === "FEEDBACK_REQUEST") {
+    fetch(`${BACKEND_BASE_URL}/feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(message.payload || {}),
+    })
+      .then((res) => res.json())
+      .then((data) => sendResponse({ ok: true, data }))
+      .catch((err) => {
+        console.warn("[WhatsThat] Could not submit feedback to backend:", err);
+        sendResponse({ ok: false, error: err.message });
+      });
+    return true; // Keep message channel open for async response
+  }
+
+  sendResponse({ ok: true });
   return false;
 });

@@ -3,51 +3,230 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>WhatsThat</title>
+    <title>WhatsThat Chat</title>
     <style>
+      * {
+        box-sizing: border-box;
+      }
       body {
         margin: 0;
-        padding: 16px;
-        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-        color: #1f2937;
-        background-color: #f9fafb;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        color: #1e293b;
+        background-color: #f8fafc;
       }
       header {
-        border-bottom: 1px solid #e5e7eb;
-        padding-bottom: 12px;
-        margin-bottom: 16px;
-      }
-      h1 {
-        margin: 0;
-        font-size: 1.25rem;
-        color: #111827;
-      }
-      .subtitle {
-        margin: 4px 0 0;
-        font-size: 0.85rem;
-        color: #6b7280;
-      }
-      .status-box {
-        padding: 12px;
-        border-radius: 8px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 12px 16px;
         background: #ffffff;
-        border: 1px solid #e5e7eb;
-        font-size: 0.9rem;
+        border-bottom: 1px solid #e2e8f0;
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
+      }
+      .brand-title {
+        margin: 0;
+        font-size: 1.1rem;
+        font-weight: 700;
+        color: #0f172a;
+      }
+      .brand-sub {
+        font-size: 0.75rem;
+        color: #64748b;
+        margin-top: 2px;
+      }
+      .clear-btn {
+        border: 1px solid #cbd5e1;
+        background: #ffffff;
+        color: #64748b;
+        padding: 4px 10px;
+        border-radius: 6px;
+        font-size: 0.75rem;
+        font-weight: 500;
+        cursor: pointer;
+        transition: all 0.15s ease;
+      }
+      .clear-btn:hover {
+        background: #f1f5f9;
+        color: #0f172a;
+        border-color: #94a3b8;
+      }
+      #chat-messages {
+        flex: 1;
+        overflow-y: auto;
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .empty-state {
+        margin: auto;
+        text-align: center;
+        color: #64748b;
+        font-size: 0.85rem;
+        max-width: 240px;
+        line-height: 1.5;
+      }
+      .chat-bubble {
+        max-width: 90%;
+        padding: 10px 14px;
+        border-radius: 12px;
+        font-size: 0.875rem;
+        line-height: 1.45;
+        word-break: break-word;
+        white-space: pre-wrap;
+        position: relative;
+      }
+      .chat-bubble.user {
+        align-self: flex-end;
+        background: #0f172a;
+        color: #ffffff;
+        border-bottom-right-radius: 2px;
+      }
+      .chat-bubble.assistant {
+        align-self: flex-start;
+        background: #ffffff;
+        color: #1e293b;
+        border: 1px solid #e2e8f0;
+        border-bottom-left-radius: 2px;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+      }
+      .chat-bubble.assistant .source-box {
+        margin-top: 8px;
+        padding: 6px 8px;
+        background: #fefce8;
+        border: 1px solid #fef08a;
+        border-radius: 6px;
+        font-size: 0.78rem;
+        color: #713f12;
+      }
+      .bubble-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin-top: 6px;
+        padding-top: 6px;
+        border-top: 1px solid #f1f5f9;
+      }
+      .bubble-rate-btn {
+        background: transparent;
+        border: 1px solid transparent;
+        border-radius: 4px;
+        padding: 2px 4px;
+        font-size: 12px;
+        cursor: pointer;
+        line-height: 1;
+        transition: all 0.15s ease;
+      }
+      .bubble-rate-btn:hover {
+        background: #f1f5f9;
+        border-color: #cbd5e1;
+      }
+      .bubble-rate-btn.active {
+        background: #e2e8f0;
+        border-color: #94a3b8;
+      }
+      .loading-indicator {
+        display: none;
+        align-self: flex-start;
+        align-items: center;
+        gap: 8px;
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        padding: 8px 12px;
+        border-radius: 12px;
+        font-size: 0.8rem;
+        color: #64748b;
+      }
+      .loading-indicator.active {
+        display: flex;
+      }
+      .spinner {
+        width: 12px;
+        height: 12px;
+        border: 2px solid #cbd5e1;
+        border-top-color: #0f172a;
+        border-radius: 50%;
+        animation: spin 0.75s linear infinite;
+      }
+      @keyframes spin {
+        to { transform: rotate(360deg); }
+      }
+      .input-container {
+        padding: 12px 16px;
+        background: #ffffff;
+        border-top: 1px solid #e2e8f0;
+        display: flex;
+        gap: 8px;
+      }
+      .chat-input {
+        flex: 1;
+        resize: none;
+        border: 1px solid #cbd5e1;
+        border-radius: 8px;
+        padding: 8px 12px;
+        font-family: inherit;
+        font-size: 0.85rem;
+        outline: none;
+        max-height: 100px;
+        min-height: 38px;
         line-height: 1.4;
+      }
+      .chat-input:focus {
+        border-color: #0f172a;
+      }
+      .send-btn {
+        background: #0f172a;
+        color: #ffffff;
+        border: none;
+        padding: 0 16px;
+        border-radius: 8px;
+        font-size: 0.85rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background-color 0.15s ease;
+      }
+      .send-btn:hover:not(:disabled) {
+        background: #1e293b;
+      }
+      .send-btn:disabled {
+        background: #94a3b8;
+        cursor: not-allowed;
       }
     </style>
   </head>
   <body>
     <header>
-      <h1>WhatsThat</h1>
-      <p class="subtitle">Your page-aware explanation assistant</p>
+      <div>
+        <h1 class="brand-title">WhatsThat</h1>
+        <div class="brand-sub">Side Panel Assistant</div>
+      </div>
+      <button id="clear-btn" class="clear-btn" title="Clear conversation history">Clear Chat</button>
     </header>
 
-    <main>
-      <div class="status-box" id="status-message">
-        Loading WhatsThat side panel...
+    <div id="chat-messages">
+      <div id="empty-state" class="empty-state">
+        Highlight any word or phrase on any webpage to see an explanation, or ask a follow-up question below.
       </div>
-    </main>
+    </div>
+
+    <div id="loading-indicator" class="loading-indicator">
+      <div class="spinner"></div>
+      <span>WhatsThat is thinking...</span>
+    </div>
+
+    <div class="input-container">
+      <textarea
+        id="user-input"
+        class="chat-input"
+        placeholder="Ask a follow-up question..."
+        rows="1"
+      ></textarea>
+      <button id="send-btn" class="send-btn">Send</button>
+    </div>
 
     <script src="sidepanel.js"></script>
   </body>

@@ -1,0 +1,203 @@
+"""Automated pytest test suite for WhatsThat backend API."""
+
+from pathlib import Path
+import sys
+
+# Ensure backend root is on Python module path regardless of invocation directory
+BACKEND_DIR = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(BACKEND_DIR))
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.ai_client import (
+    detect_clarification,
+    extract_supporting_quote,
+)
+from app.config import settings
+from app.main import app, feedback_records, rate_limiter
+from app.rate_limit import InMemoryRateLimiter
+
+client = TestClient(app)
+
+
+@pytest.fixture(autouse=True)
+def _reset_state():
+    """Reset rate limiter and feedback records before each test."""
+    rate_limiter.reset()
+    feedback_records.clear()
+
+
+# --- 1. Health Check Tests ---
+
+def test_health_endpoint():
+    """Verify /health returns status ok and reports configuration safely."""
+    response = client.get("/health")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "ok"
+    assert data["app"] == "WhatsThat"
+    assert "model" in data
+    assert isinstance(data["api_key_configured"], bool)
+
+
+# --- 2. Input Validation Tests ---
+
+def test_explain_empty_text():
+    """Verify empty or whitespace-only selected text is rejected with friendly error."""
+    response = client.post(
+        "/explain",
+        json={"selected_text": "   ", "stream": False},
+    )
+    assert response.status_code == 422
+    data = response.json()
+    assert "highlight a word or phrase" in data["detail"].lower()
+
+
+def test_explain_text_too_long():
+    """Verify text exceeding 1,500 characters is rejected with friendly limit error."""
+    long_text = "a" * (settings.max_input_chars + 10)
+    response = client.post(
+        "/explain",
+        json={"selected_text": long_text, "stream": False},
+    )
+    assert response.status_code == 422
+    data = response.json()
+    assert "too long" in data["detail"].lower()
+    assert str(settings.max_input_chars) in data["detail"]
+
+
+def test_explain_valid_schema():
+    """Verify valid schema passes Pydantic validation."""
+    response = client.post(
+        "/explain",
+        json={
+            "selected_text": "photosynthesis",
+            "surrounding_text": "Plants use light reactions and the Calvin cycle to convert sunlight into energy.",
+            "page_title": "Biology 101",
+            "page_url": "https://example.com/biology",
+            "mode": "explain",
+            "stream": True,
+        },
+    )
+    # Streaming response should start successfully (status 200)
+    assert response.status_code == 200
+    assert "text/event-stream" in response.headers["content-type"]
+
+
+# --- 3. Rate Limiting Tests ---
+
+def test_rate_limiter_unit():
+    """Verify in-memory sliding window rate limiter blocks requests above threshold."""
+    limiter = InMemoryRateLimiter(max_requests=3, window_seconds=60)
+    client_ip = "192.168.1.100"
+
+    # First 3 requests must be allowed
+    assert limiter.check(client_ip)[0] is True
+    assert limiter.check(client_ip)[0] is True
+    assert limiter.check(client_ip)[0] is True
+
+    # 4th request must be rejected
+    allowed, retry_after = limiter.check(client_ip)
+    assert allowed is False
+    assert retry_after > 0
+
+
+def test_rate_limiter_http_429():
+    """Verify exceeding rate limit through API triggers HTTP 429."""
+    test_limiter = InMemoryRateLimiter(max_requests=2, window_seconds=60)
+
+    import app.main as main_module
+    old_main_limiter = main_module.rate_limiter
+    main_module.rate_limiter = test_limiter
+
+    try:
+        payload = {"selected_text": "test", "stream": True}
+        res1 = client.post("/explain", json=payload)
+        assert res1.status_code == 200
+
+        res2 = client.post("/explain", json=payload)
+        assert res2.status_code == 200
+
+        # 3rd request should hit rate limit
+        res3 = client.post("/explain", json=payload)
+        assert res3.status_code == 429
+        assert "busy right now" in res3.json()["detail"].lower()
+    finally:
+        main_module.rate_limiter = old_main_limiter
+
+
+# --- 4. Feedback Endpoint Tests ---
+
+def test_feedback_thumbs_up():
+    """Verify thumbs up feedback is recorded successfully."""
+    response = client.post(
+        "/feedback",
+        json={
+            "rating": "up",
+            "selected_text": "chlorophyll",
+            "explanation": "Chlorophyll is a pigment that absorbs light.",
+            "page_url": "https://example.com/plants",
+            "mode": "explain",
+        },
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "ok"
+    assert len(feedback_records) == 1
+    assert feedback_records[0]["rating"] == "up"
+
+
+def test_feedback_thumbs_down():
+    """Verify thumbs down feedback is recorded successfully."""
+    response = client.post(
+        "/feedback",
+        json={
+            "rating": "down",
+            "selected_text": "mitochondria",
+            "explanation": "Powerhouse of the cell.",
+            "page_url": "https://example.com/cells",
+            "mode": "explain",
+        },
+    )
+    assert response.status_code == 200
+    assert len(feedback_records) == 1
+    assert feedback_records[0]["rating"] == "down"
+
+
+def test_feedback_invalid_rating():
+    """Verify ratings other than 'up' or 'down' are rejected."""
+    response = client.post(
+        "/feedback",
+        json={"rating": "neutral", "selected_text": "test"},
+    )
+    assert response.status_code == 422
+
+
+# --- 5. AI Helper Function Tests ---
+
+def test_extract_supporting_quote():
+    """Verify regex correctly parses Source: '...' trailer."""
+    text_with_quote = (
+        "Ribulose is an organic compound involved in the Calvin cycle.\n\n"
+        'Source: "organic compounds, such as ribulose"'
+    )
+    quote = extract_supporting_quote(text_with_quote)
+    assert quote == "organic compounds, such as ribulose"
+
+    text_without_quote = "This is a plain answer without a source line."
+    assert extract_supporting_quote(text_without_quote) is None
+
+
+def test_detect_clarification():
+    """Verify detection of clarifying questions when context is insufficient."""
+    clarification_response = (
+        "The provided text does not provide enough context to explain this acronym. "
+        "Could you clarify what kind of system this refers to?"
+    )
+    assert detect_clarification(clarification_response) is True
+
+    normal_response = (
+        "Photosynthesis is the process by which green plants create food from sunlight."
+    )
+    assert detect_clarification(normal_response) is False

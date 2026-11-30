@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WhatsThat - Privacy Policy</title>
+    <style>
+      :root {
+        --primary: #0f172a;
+        --accent: #2563eb;
+        --bg: #f8fafc;
+        --card-bg: #ffffff;
+        --text: #1e293b;
+        --text-muted: #64748b;
+        --border: #e2e8f0;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        color: var(--text);
+        background-color: var(--bg);
+        line-height: 1.6;
+      }
+      header {
+        border-bottom: 1px solid var(--border);
+        background: #ffffff;
+      }
+      .nav-container {
+        max-width: 800px;
+        margin: 0 auto;
+        padding: 16px 24px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .logo {
+        font-size: 1.15rem;
+        font-weight: 800;
+        color: var(--primary);
+        text-decoration: none;
+      }
+      .content {
+        max-width: 800px;
+        margin: 40px auto 80px;
+        padding: 0 24px;
+      }
+      h1 {
+        font-size: 2.25rem;
+        font-weight: 800;
+        color: var(--primary);
+        margin: 0 0 12px;
+      }
+      .updated {
+        font-size: 0.85rem;
+        color: var(--text-muted);
+        margin-bottom: 32px;
+      }
+      h2 {
+        font-size: 1.35rem;
+        color: var(--primary);
+        margin: 32px 0 12px;
+      }
+      p, li {
+        color: #334155;
+        font-size: 1rem;
+      }
+      ul {
+        padding-left: 20px;
+      }
+      .card {
+        background: #ffffff;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 20px;
+        margin: 20px 0;
+      }
+      footer {
+        border-top: 1px solid var(--border);
+        background: #ffffff;
+        padding: 30px 24px;
+        text-align: center;
+        font-size: 0.85rem;
+        color: var(--text-muted);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="nav-container">
+        <a href="index.html" class="logo">🔍 WhatsThat</a>
+        <a href="index.html" style="color: var(--accent); text-decoration: none; font-weight: 500;">← Back to Home</a>
+      </div>
+    </header>
+
+    <main class="content">
+      <h1>Privacy Policy</h1>
+      <div class="updated">Last updated: November 2026</div>
+
+      <p>
+        WhatsThat is built on the principle of <strong>strict data minimisation</strong>. We believe assistive reading tools should never spy on your browsing habits, track your identity, or collect sensitive information.
+      </p>
+
+      <h2>1. What Data We Send and Why</h2>
+      <p>
+        When you select text on a page with WhatsThat turned ON, the extension sends only:
+      </p>
+      <ul>
+        <li><strong>The selected word or phrase</strong> (up to 1,500 characters).</li>
+        <li><strong>About one nearby paragraph</strong> (to provide context for the definition; never the full page).</li>
+        <li><strong>The page title and URL</strong> (to help disambiguate specialized domain terminology).</li>
+      </ul>
+      <p>
+        We <strong>never</strong> read, scrape, or transmit the full contents of the webpage you are viewing.
+      </p>
+
+      <h2>2. What We Automatically Block & Never Touch</h2>
+      <div class="card">
+        <strong>Automatic Sensitive Guards:</strong>
+        <ul>
+          <li><strong>Password & Form Fields:</strong> WhatsThat immediately aborts if text is selected inside a password field, credit card input, or secure form.</li>
+          <li><strong>Online Banking & Financial Portals:</strong> The extension is completely disabled on known banking domains, payment portals, and wire-transfer URLs.</li>
+          <li><strong>Webmail Services:</strong> WhatsThat is disabled on email interfaces (e.g. Gmail, Outlook, Yahoo Mail, ProtonMail).</li>
+          <li><strong>Internal Browser Pages:</strong> WhatsThat never runs on <code>chrome://</code>, <code>about:</code>, or extension settings tabs.</li>
+        </ul>
+      </div>
+
+      <h2>3. AI Processing</h2>
+      <p>
+        Selected text snippets and nearby context are processed through the backend AI model (such as Google Gemini via the Google AI Studio API or configured free-tier models). These third-party AI services process the text solely to generate your requested explanation. No personal account credentials, passwords, or persistent profiles are attached to the API requests.
+      </p>
+
+      <h2>4. Local Storage on Your Device</h2>
+      <p>
+        Your ON/OFF toggle state, recent conversation history, and local explanation cache are stored purely inside your browser using <code>chrome.storage.local</code>. This data never leaves your computer and you can clear it anytime by clicking "Clear Chat" in the side panel or removing the extension.
+      </p>
+
+      <h2>5. Open Source Transparency</h2>
+      <p>
+        WhatsThat is 100% open source. You can audit every single line of code in our extension and backend on GitHub.
+      </p>
+    </main>
+
+    <footer>
+      <p>© 2026 WhatsThat. All rights reserved.</p>
+    </footer>
+  </body>
+</html>
