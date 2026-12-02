@@ -1,5 +1,7 @@
 # WhatsThat 🔍
 
+[![WhatsThat CI](https://github.com/uswaati01-stack/whatsthat/actions/workflows/ci.yml/badge.svg)](https://github.com/uswaati01-stack/whatsthat/actions/workflows/ci.yml)
+
 > **A free, privacy-first, page-aware browser extension that explains words and phrases in context.**
 
 WhatsThat sits on top of any webpage you visit. Highlight an unfamiliar term, acronym, or concept, and WhatsThat instantly streams a clear, grounded explanation based on the surrounding paragraph—citing exact sources, simplifying on demand, and carrying the thread into a persistent browser side panel.
@@ -151,6 +153,14 @@ python eval/run_eval.py --limit 10
 ### 3. Chrome Web Store (Optional)
 - Google charges a **one-time $5 developer registration fee** to publish on the Chrome Web Store.
 - If you wish to publish there, register at the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devpanel) and upload the zip.
+
+---
+
+## ⚠️ Known Limitations
+
+- **Free-Tier Usage Quota:** To prevent abuse of the shared free tier, rate limiting is set to 15 requests per 60 seconds per IP, with a maximum input size of 1,500 characters.
+- **Canvas-Rendered Pages & PDFs:** Standard DOM text selection does not work inside canvas-based editors (like Google Docs canvas mode) or closed embedded PDF reader plugins without OCR.
+- **Language Optimization:** The grounded explanation system prompt is currently optimized for English-language web content.
 
 ---
 

@@ -1,9 +1,18 @@
-// WhatsThat Side Panel Script (Phase 6)
-// Manages persistent conversation history, real-time sync with popup,
-// follow-up streaming, and thumbs up/down feedback ratings.
+// WhatsThat Side Panel Script
+// Persistent conversation history, real-time popup sync, user/AI role icons,
+// SVG action controls, collapsible preferences, active context banner, and 5-bullet page summaries.
 
 const STORAGE_CONVERSATION_KEY = "whatsThatConversation";
 const STORAGE_FEEDBACK_KEY = "whatsThatFeedback";
+const STORAGE_PREFS_KEY = "whatsThatPrefs";
+
+const DEFAULT_PREFS = {
+  depth: "beginner",
+  target_language: "English",
+  niche_mode: "general",
+};
+
+let prefs = { ...DEFAULT_PREFS };
 
 let conversationState = {
   turns: [],
@@ -17,17 +26,151 @@ let conversationState = {
 
 const messagesContainer = document.getElementById("chat-messages");
 const emptyState = document.getElementById("empty-state");
+const welcomeSummarizeBtn = document.getElementById("welcome-summarize-btn");
 const loadingIndicator = document.getElementById("loading-indicator");
 const userInput = document.getElementById("user-input");
 const sendBtn = document.getElementById("send-btn");
 const clearBtn = document.getElementById("clear-btn");
+const minimizeBtn = document.getElementById("minimize-btn");
+
+const summarizePageBtn = document.getElementById("summarize-page-btn");
+const toggleSettingsBtn = document.getElementById("toggle-settings-btn");
+const activePrefsPill = document.getElementById("active-prefs-pill");
+const settingsDrawer = document.getElementById("settings-drawer");
+const settingDepth = document.getElementById("setting-depth");
+const settingLanguage = document.getElementById("setting-language");
+const settingNiche = document.getElementById("setting-niche");
+const applySettingsBtn = document.getElementById("apply-settings-btn");
+
+const contextBanner = document.getElementById("context-banner");
+const contextBannerText = document.getElementById("context-banner-text");
 
 let activePort = null;
+let isGenerating = false;
 
-// --- Helper Functions ---
+// --- SVG Icon Builder (No Emojis) ---
+
+const SVG_ICONS = {
+  assistant: '<path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z"></path>',
+  user: '<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"></path><circle cx="12" cy="7" r="4"></circle>',
+  thumbUp: '<path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14z"></path><path d="M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"></path>',
+  thumbDown: '<path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3H10z"></path><path d="M17 2h2.67A2.31 2.31 0 0 1 22 4v7a2.31 2.31 0 0 1-2.33 2H17"></path>',
+  copy: '<rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>',
+  check: '<polyline points="20 6 9 17 4 12"></polyline>',
+};
+
+function createSvg(markup, size = 12) {
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("width", String(size));
+  svg.setAttribute("height", String(size));
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2.1");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.style.flexShrink = "0";
+  svg.innerHTML = markup;
+  return svg;
+}
+
+// --- UI Helpers ---
 
 function scrollToBottom() {
   messagesContainer.scrollTop = messagesContainer.scrollHeight;
+}
+
+function stripTrailingSource(rawText) {
+  const sourceRegex = /\n*Source:\s*"([^"]+)"\s*$/i;
+  return rawText.trim().replace(sourceRegex, "").trim();
+}
+
+function appendFormattedInline(parent, text) {
+  const tokenRegex = /(\*\*[^*]+\*\*|`[^`]+`)/g;
+  let lastIndex = 0;
+  let match;
+
+  while ((match = tokenRegex.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      parent.append(document.createTextNode(text.slice(lastIndex, match.index)));
+    }
+    const token = match[0];
+    if (token.startsWith("**")) {
+      const strong = document.createElement("strong");
+      strong.textContent = token.slice(2, -2);
+      parent.append(strong);
+    } else {
+      const code = document.createElement("code");
+      code.textContent = token.slice(1, -1);
+      parent.append(code);
+    }
+    lastIndex = tokenRegex.lastIndex;
+  }
+
+  if (lastIndex < text.length) {
+    parent.append(document.createTextNode(text.slice(lastIndex)));
+  }
+}
+
+function renderFormattedText(container, rawText) {
+  container.innerHTML = "";
+  const lines = (rawText || "").split(/\r?\n/);
+  let currentList = null;
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (!line) {
+      currentList = null;
+      continue;
+    }
+
+    const bulletMatch = line.match(/^(?:[-*•]|\d+\.)\s+(.*)$/);
+    if (bulletMatch) {
+      if (!currentList) {
+        currentList = document.createElement("ul");
+        container.append(currentList);
+      }
+      const li = document.createElement("li");
+      appendFormattedInline(li, bulletMatch[1]);
+      currentList.append(li);
+    } else {
+      currentList = null;
+      const p = document.createElement("p");
+      appendFormattedInline(p, line);
+      container.append(p);
+    }
+  }
+}
+
+function setInputsDisabled(disabled) {
+  isGenerating = Boolean(disabled);
+  sendBtn.disabled = isGenerating;
+  userInput.disabled = isGenerating;
+  userInput.placeholder = isGenerating
+    ? "Wait for WhatsThat to finish answering..."
+    : "Ask a follow-up question about this page...";
+  if (summarizePageBtn) summarizePageBtn.disabled = isGenerating;
+  if (welcomeSummarizeBtn) welcomeSummarizeBtn.disabled = isGenerating;
+}
+
+function renderContextBanner() {
+  if (!contextBanner || !contextBannerText) return;
+  const topic = (conversationState.context?.selected_text || "").trim();
+  const title = (conversationState.context?.page_title || "").trim();
+
+  if (!topic && !title) {
+    contextBanner.classList.remove("visible");
+    contextBannerText.textContent = "";
+    return;
+  }
+
+  const shortTopic = topic.length > 42 ? `${topic.slice(0, 42)}...` : topic;
+  const parts = [];
+  if (shortTopic) parts.push(`"${shortTopic}"`);
+  if (title) parts.push(title);
+
+  contextBannerText.textContent = `Context: ${parts.join(" · ")}`;
+  contextBanner.classList.add("visible");
 }
 
 function sendFeedback(rating, explanationText) {
@@ -55,14 +198,41 @@ function sendFeedback(rating, explanationText) {
 }
 
 function renderMessageBubble(turn) {
-  const bubble = document.createElement("div");
-  bubble.className = `chat-bubble ${turn.role}`;
+  const isAssistant = turn.role === "assistant";
 
-  const textEl = document.createElement("span");
-  textEl.textContent = turn.content;
+  const row = document.createElement("div");
+  row.className = `msg-row ${isAssistant ? "assistant" : "user"}`;
+
+  // Distinct role header with User vs AI icon
+  const header = document.createElement("div");
+  header.className = "msg-role-header";
+
+  const avatar = document.createElement("span");
+  avatar.className = `role-avatar ${isAssistant ? "assistant" : "user"}`;
+  avatar.append(createSvg(isAssistant ? SVG_ICONS.assistant : SVG_ICONS.user, 11));
+
+  const roleName = document.createElement("span");
+  roleName.textContent = isAssistant ? "WhatsThat" : "You";
+
+  if (isAssistant) {
+    header.append(avatar, roleName);
+  } else {
+    header.append(roleName, avatar);
+  }
+
+  const bubble = document.createElement("div");
+  bubble.className = `chat-bubble ${isAssistant ? "assistant" : "user"}`;
+
+  const textEl = document.createElement("div");
+  textEl.className = "chat-content";
+  if (isAssistant) {
+    renderFormattedText(textEl, turn.content);
+  } else {
+    textEl.textContent = turn.content;
+  }
   bubble.appendChild(textEl);
 
-  if (turn.role === "assistant") {
+  if (isAssistant) {
     if (turn.supporting_quote) {
       const sourceBox = document.createElement("div");
       sourceBox.className = "source-box";
@@ -70,19 +240,25 @@ function renderMessageBubble(turn) {
       bubble.appendChild(sourceBox);
     }
 
-    // Thumbs up / down rating bar
-    const rateBar = document.createElement("div");
-    rateBar.className = "bubble-actions";
+    const actionBar = document.createElement("div");
+    actionBar.className = "bubble-actions";
+
+    const ratingGroup = document.createElement("div");
+    ratingGroup.className = "bubble-action-group";
 
     const upBtn = document.createElement("button");
-    upBtn.className = `bubble-rate-btn ${turn.rating === "up" ? "active" : ""}`;
-    upBtn.title = "Good response";
-    upBtn.textContent = "👍";
+    upBtn.type = "button";
+    upBtn.className = `bubble-icon-btn ${turn.rating === "up" ? "active" : ""}`;
+    upBtn.title = "Helpful response";
+    upBtn.setAttribute("aria-label", "Helpful response");
+    upBtn.append(createSvg(SVG_ICONS.thumbUp, 12));
 
     const downBtn = document.createElement("button");
-    downBtn.className = `bubble-rate-btn ${turn.rating === "down" ? "active" : ""}`;
-    downBtn.title = "Poor response";
-    downBtn.textContent = "👎";
+    downBtn.type = "button";
+    downBtn.className = `bubble-icon-btn ${turn.rating === "down" ? "active" : ""}`;
+    downBtn.title = "Needs improvement";
+    downBtn.setAttribute("aria-label", "Needs improvement");
+    downBtn.append(createSvg(SVG_ICONS.thumbDown, 12));
 
     upBtn.addEventListener("click", () => {
       turn.rating = "up";
@@ -100,17 +276,45 @@ function renderMessageBubble(turn) {
       sendFeedback("down", turn.content);
     });
 
-    rateBar.append(upBtn, downBtn);
-    bubble.appendChild(rateBar);
+    ratingGroup.append(upBtn, downBtn);
+
+    const copyBtn = document.createElement("button");
+    copyBtn.type = "button";
+    copyBtn.className = "bubble-icon-btn";
+    copyBtn.title = "Copy response";
+    const copyLabel = document.createElement("span");
+    copyLabel.textContent = "Copy";
+    copyBtn.append(createSvg(SVG_ICONS.copy, 12), copyLabel);
+
+    copyBtn.addEventListener("click", () => {
+      if (!turn.content) return;
+      navigator.clipboard?.writeText(turn.content).then(() => {
+        copyBtn.innerHTML = "";
+        const doneLabel = document.createElement("span");
+        doneLabel.textContent = "Copied";
+        copyBtn.append(createSvg(SVG_ICONS.check, 12), doneLabel);
+        setTimeout(() => {
+          copyBtn.innerHTML = "";
+          const resetLabel = document.createElement("span");
+          resetLabel.textContent = "Copy";
+          copyBtn.append(createSvg(SVG_ICONS.copy, 12), resetLabel);
+        }, 1500);
+      });
+    });
+
+    actionBar.append(ratingGroup, copyBtn);
+    bubble.appendChild(actionBar);
   }
 
-  messagesContainer.appendChild(bubble);
+  row.append(header, bubble);
+  messagesContainer.appendChild(row);
   scrollToBottom();
   return { bubble, textEl };
 }
 
 function renderConversation(state) {
   messagesContainer.innerHTML = "";
+  renderContextBanner();
 
   if (!state.turns || state.turns.length === 0) {
     emptyState.style.display = "block";
@@ -128,55 +332,95 @@ function saveConversation() {
   chrome.storage.local.set({ [STORAGE_CONVERSATION_KEY]: conversationState });
 }
 
-// --- Load Saved Conversation ---
+// --- Preferences Management & Drawer State ---
 
-function loadSavedConversation() {
-  chrome.storage.local.get([STORAGE_CONVERSATION_KEY], (result) => {
+function formatPrefsSummary(p) {
+  const depthLabel = p.depth === "professional" ? "Professional" : "Beginner";
+  const nicheLabel = p.niche_mode === "finance_regulatory" ? "Financial & Regulatory" : "General";
+  return `${depthLabel} · ${p.target_language || "English"} · ${nicheLabel}`;
+}
+
+function applyPrefsToUI(nextPrefs) {
+  prefs = { ...DEFAULT_PREFS, ...(nextPrefs || {}) };
+  if (settingDepth) settingDepth.value = prefs.depth;
+  if (settingLanguage) settingLanguage.value = prefs.target_language;
+  if (settingNiche) settingNiche.value = prefs.niche_mode;
+  if (activePrefsPill) activePrefsPill.textContent = formatPrefsSummary(prefs);
+}
+
+function savePrefsFromUI() {
+  prefs = {
+    depth: settingDepth ? settingDepth.value : DEFAULT_PREFS.depth,
+    target_language: settingLanguage ? settingLanguage.value : DEFAULT_PREFS.target_language,
+    niche_mode: settingNiche ? settingNiche.value : DEFAULT_PREFS.niche_mode,
+  };
+  if (activePrefsPill) activePrefsPill.textContent = formatPrefsSummary(prefs);
+  chrome.storage.local.set({ [STORAGE_PREFS_KEY]: prefs });
+}
+
+function setDrawerOpen(isOpen) {
+  if (!settingsDrawer) return;
+  settingsDrawer.classList.toggle("open", isOpen);
+  if (toggleSettingsBtn) {
+    toggleSettingsBtn.classList.toggle("is-active", isOpen);
+  }
+}
+
+function loadInitialState() {
+  chrome.storage.local.get([STORAGE_CONVERSATION_KEY, STORAGE_PREFS_KEY], (result) => {
+    if (result && result[STORAGE_PREFS_KEY]) {
+      applyPrefsToUI(result[STORAGE_PREFS_KEY]);
+    } else {
+      applyPrefsToUI(DEFAULT_PREFS);
+    }
+
     if (result && result[STORAGE_CONVERSATION_KEY]) {
       conversationState = result[STORAGE_CONVERSATION_KEY];
-      renderConversation(conversationState);
-    } else {
-      renderConversation(conversationState);
     }
+    renderConversation(conversationState);
   });
 }
 
-// Listen for updates from the popup content script
 chrome.storage.onChanged.addListener((changes, areaName) => {
-  if (areaName === "local" && changes[STORAGE_CONVERSATION_KEY]) {
+  if (areaName !== "local") return;
+
+  if (changes[STORAGE_CONVERSATION_KEY] && !isGenerating) {
     conversationState = changes[STORAGE_CONVERSATION_KEY].newValue || {
       turns: [],
       context: { selected_text: "", surrounding_text: "", page_title: "", page_url: "" },
     };
     renderConversation(conversationState);
   }
+
+  if (changes[STORAGE_PREFS_KEY]) {
+    applyPrefsToUI(changes[STORAGE_PREFS_KEY].newValue);
+  }
 });
 
-// --- Send Follow-up Message ---
+// --- Shared Streaming Helper ---
 
-function sendFollowup() {
-  const text = (userInput.value || "").trim();
-  if (!text) {
-    return;
-  }
+function streamToSidePanel({
+  displayPrompt,
+  requestText,
+  surroundingText,
+  pageTitle,
+  pageUrl,
+  mode,
+  historyTurns,
+}) {
+  setInputsDisabled(true);
+  setDrawerOpen(false);
 
-  userInput.value = "";
-  userInput.style.height = "auto";
-  sendBtn.disabled = true;
-
-  // Add user turn
-  const userTurn = { role: "user", content: text };
+  const userTurn = { role: "user", content: displayPrompt };
   conversationState.turns.push(userTurn);
   saveConversation();
   renderConversation(conversationState);
 
-  // Show loading
   loadingIndicator.classList.add("active");
   scrollToBottom();
 
-  // Create temporary assistant bubble for streaming
   const assistantTurn = { role: "assistant", content: "", supporting_quote: null, rating: null };
-  const { bubble, textEl } = renderMessageBubble(assistantTurn);
+  const { textEl } = renderMessageBubble(assistantTurn);
 
   let streamedText = "";
   if (activePort) {
@@ -189,18 +433,24 @@ function sendFollowup() {
   activePort = port;
 
   port.onMessage.addListener((msg) => {
+    if (port !== activePort) return;
+
     if (msg.type === "chunk") {
       loadingIndicator.classList.remove("active");
       streamedText += msg.text || "";
-      textEl.textContent = streamedText;
+      renderFormattedText(textEl, streamedText.replace(/\n*Source:\s*"[^"]*"?\s*$/i, ""));
       scrollToBottom();
     } else if (msg.type === "done") {
       loadingIndicator.classList.remove("active");
-      sendBtn.disabled = false;
-      assistantTurn.content = streamedText;
+      setInputsDisabled(false);
+
+      assistantTurn.content = stripTrailingSource(streamedText);
       assistantTurn.supporting_quote = msg.supporting_quote || null;
 
       conversationState.turns.push(assistantTurn);
+      if (conversationState.turns.length > 20) {
+        conversationState.turns = conversationState.turns.slice(-20);
+      }
       saveConversation();
       renderConversation(conversationState);
 
@@ -210,7 +460,7 @@ function sendFollowup() {
       activePort = null;
     } else if (msg.type === "error") {
       loadingIndicator.classList.remove("active");
-      sendBtn.disabled = false;
+      setInputsDisabled(false);
       textEl.textContent = `[Error: ${msg.message || "Could not get explanation."}]`;
       textEl.style.color = "#dc2626";
       try {
@@ -221,26 +471,122 @@ function sendFollowup() {
   });
 
   port.onDisconnect.addListener(() => {
-    loadingIndicator.classList.remove("active");
-    sendBtn.disabled = false;
-    activePort = null;
+    if (port === activePort) {
+      loadingIndicator.classList.remove("active");
+      setInputsDisabled(false);
+      activePort = null;
+    }
   });
-
-  const historyPayload = conversationState.turns.slice(-10).map((t) => ({
-    role: t.role,
-    content: t.content,
-  }));
 
   port.postMessage({
     type: "EXPLAIN_REQUEST",
     payload: {
-      selected_text: text,
-      surrounding_text: conversationState.context.surrounding_text || "",
-      page_title: conversationState.context.page_title || "",
-      page_url: conversationState.context.page_url || "",
-      mode: "followup",
-      history: historyPayload,
+      selected_text: requestText,
+      surrounding_text: surroundingText,
+      page_title: pageTitle,
+      page_url: pageUrl,
+      mode,
+      depth: prefs.depth,
+      target_language: prefs.target_language,
+      niche_mode: prefs.niche_mode,
+      history: historyTurns,
     },
+  });
+}
+
+// --- Actions: Follow-up & 5-Bullet Page Summary ---
+
+function sendFollowup() {
+  if (isGenerating) return;
+
+  const text = (userInput.value || "").trim();
+  if (!text) return;
+
+  if (text.length > 1500) {
+    showInlineErrorBubble(
+      `Your question is too long (${text.length} characters). Please keep it under 1,500 characters.`
+    );
+    return;
+  }
+
+  userInput.value = "";
+  userInput.style.height = "auto";
+
+  const historyPayload = conversationState.turns
+    .slice(-10)
+    .filter((t) => (t.content || "").trim().length > 0)
+    .map((t) => ({
+      role: t.role,
+      content: t.content.trim().slice(0, 2800),
+    }));
+
+  streamToSidePanel({
+    displayPrompt: text,
+    requestText: text,
+    surroundingText: conversationState.context.surrounding_text || "",
+    pageTitle: conversationState.context.page_title || "",
+    pageUrl: conversationState.context.page_url || "",
+    mode: "followup",
+    historyTurns: historyPayload,
+  });
+}
+
+function showInlineErrorBubble(message) {
+  emptyState.style.display = "none";
+  const { textEl } = renderMessageBubble({ role: "assistant", content: "", supporting_quote: null });
+  textEl.textContent = message;
+  textEl.style.color = "#dc2626";
+}
+
+function summarizeActivePage() {
+  if (isGenerating) return;
+  setInputsDisabled(true);
+  setDrawerOpen(false);
+
+  chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+    const activeTab = tabs && tabs[0];
+    if (!activeTab || typeof activeTab.id !== "number") {
+      setInputsDisabled(false);
+      showInlineErrorBubble("No active webpage tab found to summarize.");
+      return;
+    }
+
+    chrome.tabs.sendMessage(activeTab.id, { type: "GET_PAGE_OVERVIEW" }, (response) => {
+      if (chrome.runtime.lastError || !response) {
+        setInputsDisabled(false);
+        showInlineErrorBubble(
+          "Cannot read this page. Please refresh the webpage (Ctrl+F5) or make sure it is not a protected banking, email, or browser-internal page."
+        );
+        return;
+      }
+
+      const overview = (response.overview || "").trim();
+      if (!overview) {
+        setInputsDisabled(false);
+        showInlineErrorBubble("Not enough readable paragraph text was found on this page to summarize.");
+        return;
+      }
+
+      const title = response.title || "this page";
+      const url = response.url || "";
+
+      conversationState.context = {
+        selected_text: `Summarize: ${title}`,
+        surrounding_text: overview,
+        page_title: title,
+        page_url: url,
+      };
+
+      streamToSidePanel({
+        displayPrompt: `Summarize "${title}" in 5 bullets`,
+        requestText: `Provide a clear 5-bullet summary of the key ideas, findings, and takeaways on "${title}".`,
+        surroundingText: overview,
+        pageTitle: title,
+        pageUrl: url,
+        mode: "summarize",
+        historyTurns: [],
+      });
+    });
   });
 }
 
@@ -251,16 +597,26 @@ sendBtn.addEventListener("click", sendFollowup);
 userInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter" && !e.shiftKey) {
     e.preventDefault();
-    sendFollowup();
+    if (!isGenerating) {
+      sendFollowup();
+    }
   }
 });
 
 userInput.addEventListener("input", () => {
   userInput.style.height = "auto";
-  userInput.style.height = `${Math.min(userInput.scrollHeight, 120)}px`;
+  userInput.style.height = `${Math.min(userInput.scrollHeight, 110)}px`;
 });
 
 clearBtn.addEventListener("click", () => {
+  if (activePort) {
+    try {
+      activePort.disconnect();
+    } catch {}
+    activePort = null;
+  }
+  loadingIndicator.classList.remove("active");
+  setInputsDisabled(false);
   conversationState = {
     turns: [],
     context: {
@@ -271,8 +627,64 @@ clearBtn.addEventListener("click", () => {
     },
   };
   saveConversation();
+  chrome.storage.local.remove(["whatsThatCache", "whatsThatFeedback"]);
   renderConversation(conversationState);
 });
 
+if (minimizeBtn) {
+  minimizeBtn.addEventListener("click", () => {
+    window.close();
+  });
+}
+
+if (toggleSettingsBtn && settingsDrawer) {
+  toggleSettingsBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    setDrawerOpen(!settingsDrawer.classList.contains("open"));
+  });
+}
+
+if (activePrefsPill && settingsDrawer) {
+  activePrefsPill.addEventListener("click", (e) => {
+    e.stopPropagation();
+    setDrawerOpen(!settingsDrawer.classList.contains("open"));
+  });
+}
+
+if (applySettingsBtn) {
+  applySettingsBtn.addEventListener("click", () => {
+    savePrefsFromUI();
+    setDrawerOpen(false);
+  });
+}
+
+// Collapse Preferences drawer if the user clicks outside it in the chat panel
+document.addEventListener("click", (e) => {
+  if (
+    settingsDrawer &&
+    settingsDrawer.classList.contains("open") &&
+    !settingsDrawer.contains(e.target) &&
+    e.target !== toggleSettingsBtn &&
+    !toggleSettingsBtn?.contains(e.target) &&
+    e.target !== activePrefsPill
+  ) {
+    setDrawerOpen(false);
+  }
+});
+
+if (summarizePageBtn) {
+  summarizePageBtn.addEventListener("click", summarizeActivePage);
+}
+
+if (welcomeSummarizeBtn) {
+  welcomeSummarizeBtn.addEventListener("click", summarizeActivePage);
+}
+
+[settingDepth, settingLanguage, settingNiche].forEach((el) => {
+  if (el) {
+    el.addEventListener("change", savePrefsFromUI);
+  }
+});
+
 // Initial load
-loadSavedConversation();
+loadInitialState();

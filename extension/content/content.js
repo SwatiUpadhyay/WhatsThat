@@ -1,6 +1,6 @@
-// WhatsThat Content Script (Phase 6)
+// WhatsThat Content Script (Phase 9)
 // Shadow DOM floating toggle, sensitive-page guard, context extraction, streamed AI popup,
-// persistent conversation history, local explanation caching, ratings, and 3-minute idle toast.
+// persistent conversation history, local explanation caching, ratings, preferences, and idle toast.
 
 (() => {
   if (window.__whatsThatLoaded) {
@@ -12,6 +12,13 @@
   const STORAGE_CONVERSATION_KEY = "whatsThatConversation";
   const STORAGE_CACHE_KEY = "whatsThatCache";
   const STORAGE_FEEDBACK_KEY = "whatsThatFeedback";
+  const STORAGE_PREFS_KEY = "whatsThatPrefs";
+
+  const DEFAULT_PREFS = {
+    depth: "beginner",
+    target_language: "English",
+    niche_mode: "general",
+  };
 
   const MAX_SELECTION_CHARS = 1500;
   const MAX_CONTEXT_CHARS = 1200;
@@ -175,43 +182,66 @@
       font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     }
 
-    .wt-toggle {
+    .wt-dock {
       pointer-events: auto;
       position: fixed;
       right: 20px;
       bottom: 20px;
       display: inline-flex;
       align-items: center;
-      gap: 8px;
-      padding: 8px 14px;
+      gap: 6px;
+      z-index: 2147483647;
+      user-select: none;
+    }
+
+    .wt-dock-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px;
       border-radius: 999px;
-      border: 1px solid #cbd5e1;
       background: #ffffff;
-      color: #0f172a;
-      font-size: 13px;
+      border: 1px solid #cbd5e1;
+      box-shadow: 0 6px 20px rgba(15, 23, 42, 0.14);
+      transition: transform 0.12s ease, box-shadow 0.15s ease;
+    }
+
+    .wt-dock-pill:hover {
+      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.18);
+    }
+
+    .wt-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 7px 12px;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      background: #f1f5f9;
+      color: #334155;
+      font-size: 12.5px;
       font-weight: 600;
       line-height: 1;
       cursor: pointer;
-      box-shadow: 0 4px 14px rgba(15, 23, 42, 0.14);
-      transition: transform 0.12s ease, background-color 0.15s ease, border-color 0.15s ease;
-      user-select: none;
-      z-index: 2147483647;
+      transition: background-color 0.15s ease, color 0.15s ease;
     }
 
     .wt-toggle:hover {
-      transform: translateY(-1px);
-      box-shadow: 0 6px 18px rgba(15, 23, 42, 0.18);
+      background: #e2e8f0;
     }
 
     .wt-toggle.is-on {
       background: #0f172a;
       color: #ffffff;
-      border-color: #0f172a;
+    }
+
+    .wt-toggle.is-on:hover {
+      background: #1e293b;
     }
 
     .wt-dot {
-      width: 8px;
-      height: 8px;
+      width: 7px;
+      height: 7px;
       border-radius: 50%;
       background: #94a3b8;
       flex-shrink: 0;
@@ -219,6 +249,35 @@
 
     .wt-toggle.is-on .wt-dot {
       background: #22c55e;
+    }
+
+    .wt-icon-pill-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      border: none;
+      background: transparent;
+      color: #475569;
+      cursor: pointer;
+      transition: background-color 0.15s ease, color 0.15s ease;
+    }
+
+    .wt-icon-pill-btn:hover {
+      background: #f1f5f9;
+      color: #0f172a;
+    }
+
+    .wt-chat-launcher {
+      background: #4f46e5;
+      color: #ffffff;
+    }
+
+    .wt-chat-launcher:hover {
+      background: #4338ca;
+      color: #ffffff;
     }
 
     .wt-popup {
@@ -301,12 +360,12 @@
 
     .wt-selected-preview {
       margin: 0 0 10px;
-      padding: 6px 9px;
-      background: #f1f5f9;
-      border-left: 3px solid #334155;
+      padding: 6px 10px;
+      background: #eef2ff;
+      border-left: 3px solid #4f46e5;
       border-radius: 4px;
       font-size: 12.5px;
-      color: #334155;
+      color: #1e1b4b;
       word-break: break-word;
     }
 
@@ -327,7 +386,7 @@
       width: 14px;
       height: 14px;
       border: 2px solid #cbd5e1;
-      border-top-color: #0f172a;
+      border-top-color: #4f46e5;
       border-radius: 50%;
       animation: wt-spin 0.75s linear infinite;
       flex-shrink: 0;
@@ -340,8 +399,37 @@
     .wt-answer {
       margin: 0;
       color: #1e293b;
-      white-space: pre-wrap;
       word-break: break-word;
+    }
+
+    .wt-answer p {
+      margin: 0 0 6px;
+    }
+
+    .wt-answer p:last-child,
+    .wt-answer ul:last-child {
+      margin-bottom: 0;
+    }
+
+    .wt-answer ul {
+      margin: 4px 0 8px;
+      padding-left: 18px;
+    }
+
+    .wt-answer li {
+      margin-bottom: 5px;
+    }
+
+    .wt-answer strong {
+      font-weight: 700;
+      color: #0f172a;
+    }
+
+    .wt-answer code {
+      background: #f1f5f9;
+      padding: 1px 4px;
+      border-radius: 4px;
+      font-size: 12px;
     }
 
     .wt-source-box {
@@ -407,24 +495,29 @@
     }
 
     .wt-rate-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       background: transparent;
       border: 1px solid transparent;
       border-radius: 6px;
-      padding: 4px 6px;
-      font-size: 13px;
+      padding: 5px 6px;
+      color: #64748b;
       cursor: pointer;
       line-height: 1;
-      transition: background-color 0.15s ease, border-color 0.15s ease;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
     }
 
     .wt-rate-btn:hover {
       background: #f1f5f9;
       border-color: #cbd5e1;
+      color: #0f172a;
     }
 
     .wt-rate-btn.is-active {
-      background: #e2e8f0;
-      border-color: #94a3b8;
+      background: #eef2ff;
+      border-color: #c7d2fe;
+      color: #4f46e5;
     }
 
     .wt-error {
@@ -515,7 +608,35 @@
     }
   `;
 
-  // Floating ON/OFF button
+  function createSvgIcon(pathsMarkup, size = 14) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("width", String(size));
+    svg.setAttribute("height", String(size));
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "2");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.style.flexShrink = "0";
+    svg.innerHTML = pathsMarkup;
+    return svg;
+  }
+
+  const ICONS = {
+    chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>',
+    simplify: '<path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z"></path>',
+    thumbUp: '<path d="M14 9V5a3 3 0 0 0-3-3l-4 9v11h11.28a2 2 0 0 0 2-1.7l1.38-9a2 2 0 0 0-2-2.3H14z"></path><path d="M7 22H4a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2h3"></path>',
+    thumbDown: '<path d="M10 15v4a3 3 0 0 0 3 3l4-9V2H5.72a2 2 0 0 0-2 1.7l-1.38 9a2 2 0 0 0 2 2.3H10z"></path><path d="M17 2h2.67A2.31 2.31 0 0 1 22 4v7a2.31 2.31 0 0 1-2.33 2H17"></path>',
+  };
+
+  // Floating dock: ON/OFF toggle + Side Panel Chat launcher
+  const dock = document.createElement("div");
+  dock.className = "wt-dock";
+
+  const dockPill = document.createElement("div");
+  dockPill.className = "wt-dock-pill";
+
   const toggleBtn = document.createElement("button");
   toggleBtn.type = "button";
   toggleBtn.className = "wt-toggle";
@@ -528,6 +649,16 @@
   labelEl.textContent = "WhatsThat: ON";
 
   toggleBtn.append(dotEl, labelEl);
+
+  const chatDockBtn = document.createElement("button");
+  chatDockBtn.type = "button";
+  chatDockBtn.className = "wt-icon-pill-btn wt-chat-launcher";
+  chatDockBtn.title = "Open WhatsThat Chat";
+  chatDockBtn.setAttribute("aria-label", "Open WhatsThat Chat");
+  chatDockBtn.append(createSvgIcon(ICONS.chat, 15));
+
+  dockPill.append(toggleBtn, chatDockBtn);
+  dock.append(dockPill);
 
   // Popup container
   const popup = document.createElement("div");
@@ -588,12 +719,12 @@
   const simplifyBtn = document.createElement("button");
   simplifyBtn.type = "button";
   simplifyBtn.className = "wt-action-btn";
-  simplifyBtn.textContent = "✨ Simplify";
+  simplifyBtn.append(createSvgIcon(ICONS.simplify, 13), document.createTextNode("Simplify"));
 
   const followupBtn = document.createElement("button");
   followupBtn.type = "button";
   followupBtn.className = "wt-action-btn";
-  followupBtn.textContent = "💬 Ask follow-up";
+  followupBtn.append(createSvgIcon(ICONS.chat, 13), document.createTextNode("Ask follow-up"));
 
   actionsLeft.append(simplifyBtn, followupBtn);
 
@@ -603,14 +734,16 @@
   const rateUpBtn = document.createElement("button");
   rateUpBtn.type = "button";
   rateUpBtn.className = "wt-rate-btn";
-  rateUpBtn.title = "Good explanation";
-  rateUpBtn.textContent = "👍";
+  rateUpBtn.title = "Helpful explanation";
+  rateUpBtn.setAttribute("aria-label", "Helpful explanation");
+  rateUpBtn.append(createSvgIcon(ICONS.thumbUp, 14));
 
   const rateDownBtn = document.createElement("button");
   rateDownBtn.type = "button";
   rateDownBtn.className = "wt-rate-btn";
-  rateDownBtn.title = "Poor explanation";
-  rateDownBtn.textContent = "👎";
+  rateDownBtn.title = "Needs improvement";
+  rateDownBtn.setAttribute("aria-label", "Needs improvement");
+  rateDownBtn.append(createSvgIcon(ICONS.thumbDown, 14));
 
   actionsRight.append(rateUpBtn, rateDownBtn);
   actionsEl.append(actionsLeft, actionsRight);
@@ -650,13 +783,15 @@
   toastActions.append(summarizeBtn);
   idleToast.append(toastHeader, toastActions);
 
-  shadow.append(style, toggleBtn, popup, idleToast);
+  shadow.append(style, dock, popup, idleToast);
   (document.documentElement || document.body).appendChild(host);
 
   // --- 4. State & Caching ---
 
   let isEnabled = true;
   let activePort = null;
+  let currentRequestId = 0;
+  let prefs = { ...DEFAULT_PREFS };
   let currentSelectionContext = {
     rect: null,
     selectedText: "",
@@ -690,7 +825,9 @@
   }
 
   function hidePopup() {
+    currentRequestId += 1;
     disconnectActivePort();
+    loadingEl.classList.remove("is-active");
     popup.classList.remove("is-visible");
     cachedBadge.classList.remove("is-visible");
   }
@@ -722,6 +859,63 @@
     popup.style.top = `${Math.round(viewportTop - hostRect.top)}px`;
   }
 
+  function appendFormattedInline(parent, text) {
+    const tokenRegex = /(\*\*[^*]+\*\*|`[^`]+`)/g;
+    let lastIndex = 0;
+    let match;
+
+    while ((match = tokenRegex.exec(text)) !== null) {
+      if (match.index > lastIndex) {
+        parent.append(document.createTextNode(text.slice(lastIndex, match.index)));
+      }
+      const token = match[0];
+      if (token.startsWith("**")) {
+        const strong = document.createElement("strong");
+        strong.textContent = token.slice(2, -2);
+        parent.append(strong);
+      } else {
+        const code = document.createElement("code");
+        code.textContent = token.slice(1, -1);
+        parent.append(code);
+      }
+      lastIndex = tokenRegex.lastIndex;
+    }
+
+    if (lastIndex < text.length) {
+      parent.append(document.createTextNode(text.slice(lastIndex)));
+    }
+  }
+
+  function renderFormattedText(container, rawText) {
+    container.innerHTML = "";
+    const lines = (rawText || "").split(/\r?\n/);
+    let currentList = null;
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line) {
+        currentList = null;
+        continue;
+      }
+
+      const bulletMatch = line.match(/^(?:[-*•]|\d+\.)\s+(.*)$/);
+      if (bulletMatch) {
+        if (!currentList) {
+          currentList = document.createElement("ul");
+          container.append(currentList);
+        }
+        const li = document.createElement("li");
+        appendFormattedInline(li, bulletMatch[1]);
+        currentList.append(li);
+      } else {
+        currentList = null;
+        const p = document.createElement("p");
+        appendFormattedInline(p, line);
+        container.append(p);
+      }
+    }
+  }
+
   function renderAnswerAndSource(rawText, explicitQuote) {
     const trimmed = rawText.trim();
     const sourceRegex = /\n*Source:\s*"([^"]+)"\s*$/i;
@@ -730,7 +924,7 @@
     const bodyText = match ? trimmed.replace(sourceRegex, "").trim() : trimmed;
     const quote = explicitQuote || (match ? match[1].trim() : "");
 
-    answerEl.textContent = bodyText;
+    renderFormattedText(answerEl, bodyText);
     if (quote) {
       sourceEl.textContent = `Based on: "${quote}"`;
       sourceEl.classList.add("is-visible");
@@ -767,8 +961,11 @@
     });
   }
 
-  function getCacheKey(text, mode) {
-    return `${mode}:${text.trim().toLowerCase()}`;
+  function getCacheKey(text, mode, activePrefs = prefs) {
+    const depth = activePrefs?.depth || DEFAULT_PREFS.depth;
+    const lang = (activePrefs?.target_language || DEFAULT_PREFS.target_language).toLowerCase();
+    const niche = activePrefs?.niche_mode || DEFAULT_PREFS.niche_mode;
+    return `${mode}:${depth}:${lang}:${niche}:${text.trim().toLowerCase()}`;
   }
 
   function saveToCache(key, bodyText, quote) {
@@ -817,6 +1014,7 @@
   }
 
   function startExplanation(rect, selectedText, surroundingText, mode = "explain") {
+    const requestId = ++currentRequestId;
     disconnectActivePort();
 
     currentSelectionContext = {
@@ -831,6 +1029,7 @@
     rateUpBtn.classList.remove("is-active");
     rateDownBtn.classList.remove("is-active");
     cachedBadge.classList.remove("is-visible");
+    loadingEl.classList.remove("is-active");
 
     const trimmed = selectedText.trim();
     const preview = trimmed.length > 120 ? `${trimmed.slice(0, 120)}...` : trimmed;
@@ -856,12 +1055,17 @@
       return;
     }
 
-    const cacheKey = getCacheKey(trimmed, mode);
+    const cacheKey = getCacheKey(trimmed, mode, prefs);
     chrome.storage.local.get([STORAGE_CACHE_KEY], (res) => {
+      if (requestId !== currentRequestId) {
+        return;
+      }
+
       const cache = res[STORAGE_CACHE_KEY] || {};
       const cachedItem = cache[cacheKey];
 
       if (cachedItem && cachedItem.explanation) {
+        loadingEl.classList.remove("is-active");
         renderAnswerAndSource(cachedItem.explanation, cachedItem.supporting_quote);
         cachedBadge.classList.add("is-visible");
         actionsEl.classList.add("is-visible");
@@ -899,7 +1103,7 @@
         if (msg.type === "chunk") {
           loadingEl.classList.remove("is-active");
           streamedText += msg.text || "";
-          answerEl.textContent = streamedText;
+          renderFormattedText(answerEl, streamedText.replace(/\n*Source:\s*"[^"]*"?\s*$/i, ""));
         } else if (msg.type === "done") {
           loadingEl.classList.remove("is-active");
           const { bodyText, quote } = renderAnswerAndSource(streamedText, msg.supporting_quote);
@@ -932,6 +1136,9 @@
       });
 
       chrome.storage.local.get([STORAGE_CONVERSATION_KEY], (res) => {
+        if (requestId !== currentRequestId || port !== activePort) {
+          return;
+        }
         const conv = res[STORAGE_CONVERSATION_KEY];
         const history = (conv?.turns || []).slice(-6).map((t) => ({
           role: t.role,
@@ -946,6 +1153,9 @@
             page_title: document.title || "",
             page_url: window.location.href,
             mode: mode,
+            depth: prefs.depth,
+            target_language: prefs.target_language,
+            niche_mode: prefs.niche_mode,
             history: history,
           },
         });
@@ -977,14 +1187,21 @@
 
   // --- 6. Event Listeners ---
 
-  chrome.storage.local.get([STORAGE_KEY], (result) => {
+  chrome.storage.local.get([STORAGE_KEY, STORAGE_PREFS_KEY], (result) => {
     const saved = typeof result[STORAGE_KEY] === "boolean" ? result[STORAGE_KEY] : true;
     renderToggleState(saved);
+    if (result[STORAGE_PREFS_KEY]) {
+      prefs = { ...DEFAULT_PREFS, ...result[STORAGE_PREFS_KEY] };
+    }
   });
 
   chrome.storage.onChanged.addListener((changes, areaName) => {
-    if (areaName === "local" && changes[STORAGE_KEY]) {
+    if (areaName !== "local") return;
+    if (changes[STORAGE_KEY]) {
       renderToggleState(changes[STORAGE_KEY].newValue);
+    }
+    if (changes[STORAGE_PREFS_KEY]) {
+      prefs = { ...DEFAULT_PREFS, ...(changes[STORAGE_PREFS_KEY].newValue || {}) };
     }
   });
 
@@ -993,6 +1210,11 @@
     const nextState = !isEnabled;
     renderToggleState(nextState);
     chrome.storage.local.set({ [STORAGE_KEY]: nextState });
+  });
+
+  chatDockBtn.addEventListener("click", (event) => {
+    event.stopPropagation();
+    chrome.runtime.sendMessage({ type: "OPEN_SIDEPANEL" });
   });
 
   closeBtn.addEventListener("click", (event) => {
@@ -1085,5 +1307,18 @@
       hidePopup();
       idleToast.classList.remove("is-visible");
     }
+  });
+
+  // Respond to side panel requests for the active page's readable overview
+  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+    if (message?.type === "GET_PAGE_OVERVIEW") {
+      sendResponse({
+        title: document.title || "",
+        url: window.location.href,
+        overview: extractPageOverview(),
+      });
+      return false;
+    }
+    return false;
   });
 })();

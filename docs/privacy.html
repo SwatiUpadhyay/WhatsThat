@@ -125,17 +125,25 @@
         </ul>
       </div>
 
-      <h2>3. AI Processing</h2>
+      <h2>3. AI Processing & Service Limits</h2>
       <p>
         Selected text snippets and nearby context are processed through the backend AI model (such as Google Gemini via the Google AI Studio API or configured free-tier models). These third-party AI services process the text solely to generate your requested explanation. No personal account credentials, passwords, or persistent profiles are attached to the API requests.
       </p>
-
-      <h2>4. Local Storage on Your Device</h2>
       <p>
-        Your ON/OFF toggle state, recent conversation history, and local explanation cache are stored purely inside your browser using <code>chrome.storage.local</code>. This data never leaves your computer and you can clear it anytime by clicking "Clear Chat" in the side panel or removing the extension.
+        To protect shared free-tier resources, the backend enforces a per-IP rate limit of <strong>15 requests per 60 seconds</strong> and a maximum input ceiling of <strong>1,500 characters</strong> per explanation.
       </p>
 
-      <h2>5. Open Source Transparency</h2>
+      <h2>4. User Ratings and Feedback</h2>
+      <p>
+        If you choose to click the thumbs up (👍) or thumbs down (👎) button on an explanation, your rating, the selected snippet, and the full webpage URL are transmitted to the backend to help log explanation quality, and are also stored locally in your browser. Feedback submission is entirely optional.
+      </p>
+
+      <h2>5. Local Storage on Your Device</h2>
+      <p>
+        Your ON/OFF toggle state, recent conversation history, and a local explanation cache (holding up to 50 recent items on a least-recently-used basis) are stored inside your browser using <code>chrome.storage.local</code>. This data never leaves your computer and can be purged at any time by clicking "Clear Chat" in the side panel or removing the extension.
+      </p>
+
+      <h2>6. Open Source Transparency</h2>
       <p>
         WhatsThat is 100% open source. You can audit every single line of code in our extension and backend on GitHub.
       </p>

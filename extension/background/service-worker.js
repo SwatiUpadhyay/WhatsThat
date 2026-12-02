@@ -1,4 +1,4 @@
-// WhatsThat Background Service Worker (Phase 6)
+// WhatsThat Background Service Worker (Phase 9)
 // Bridges content script/sidepanel with the Python backend, manages side panel opening,
 // and routes user ratings/feedback.
 
@@ -59,6 +59,13 @@ chrome.runtime.onConnect.addListener((port) => {
       abortController.abort();
     }
     abortController = new AbortController();
+    let timedOut = false;
+    const timeoutId = setTimeout(() => {
+      timedOut = true;
+      if (abortController) {
+        abortController.abort();
+      }
+    }, 35000);
 
     try {
       const response = await fetch(`${BACKEND_BASE_URL}/explain`, {
@@ -71,6 +78,9 @@ chrome.runtime.onConnect.addListener((port) => {
           page_title: message.payload?.page_title || "",
           page_url: message.payload?.page_url || "",
           mode: message.payload?.mode || "explain",
+          depth: message.payload?.depth || "beginner",
+          target_language: message.payload?.target_language || "English",
+          niche_mode: message.payload?.niche_mode || "general",
           history: message.payload?.history || [],
           stream: true,
         }),
@@ -98,6 +108,28 @@ chrome.runtime.onConnect.addListener((port) => {
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
+      let receivedTerminalEvent = false;
+
+      const processFrame = (frame) => {
+        const dataLines = frame
+          .split("\n")
+          .filter((line) => line.startsWith("data:"))
+          .map((line) => line.slice(5).trim());
+
+        if (dataLines.length === 0) {
+          return;
+        }
+
+        try {
+          const eventData = JSON.parse(dataLines.join("\n"));
+          if (eventData?.type === "done" || eventData?.type === "error") {
+            receivedTerminalEvent = true;
+          }
+          safePost(eventData);
+        } catch {
+          // Ignore malformed SSE lines cleanly.
+        }
+      };
 
       while (true) {
         const { done, value } = await reader.read();
@@ -112,31 +144,38 @@ chrome.runtime.onConnect.addListener((port) => {
         buffer = frames.pop() || "";
 
         for (const frame of frames) {
-          const dataLines = frame
-            .split("\n")
-            .filter((line) => line.startsWith("data:"))
-            .map((line) => line.slice(5).trim());
-
-          if (dataLines.length === 0) {
-            continue;
-          }
-
-          try {
-            const eventData = JSON.parse(dataLines.join("\n"));
-            safePost(eventData);
-          } catch {
-            // Ignore malformed SSE lines cleanly.
-          }
+          processFrame(frame);
         }
+      }
+
+      // Flush any trailing SSE frame if the stream closed without a final double-newline.
+      buffer += decoder.decode();
+      if (buffer.trim()) {
+        processFrame(buffer.replace(/\r\n/g, "\n"));
+      }
+
+      if (!receivedTerminalEvent && !portDisconnected) {
+        safePost({
+          type: "error",
+          message: "The response stream ended unexpectedly. Please try again.",
+        });
       }
     } catch (error) {
       if (error?.name === "AbortError") {
+        if (timedOut) {
+          safePost({
+            type: "error",
+            message: "The request timed out after 35 seconds. Please try again.",
+          });
+        }
         return;
       }
       safePost({
         type: "error",
         message: `Could not reach the WhatsThat backend at ${BACKEND_BASE_URL}. Make sure your local server is running.`,
       });
+    } finally {
+      clearTimeout(timeoutId);
     }
   });
 });

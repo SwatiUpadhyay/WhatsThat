@@ -15,15 +15,31 @@ from fastapi import HTTPException, Request, status
 class InMemoryRateLimiter:
     """Sliding-window rate limiter keyed by client IP address."""
 
+    MAX_TRACKED_IPS = 2000
+
     def __init__(self, max_requests: int, window_seconds: int) -> None:
         self.max_requests = max_requests
         self.window_seconds = window_seconds
         self._requests_by_ip: dict[str, deque[float]] = defaultdict(deque)
 
+    def _prune_stale_ips(self, cutoff: float) -> None:
+        """Remove inactive IP buckets so spoofed headers cannot exhaust memory."""
+        stale = [
+            ip
+            for ip, q in self._requests_by_ip.items()
+            if not q or q[-1] <= cutoff
+        ]
+        for ip in stale:
+            del self._requests_by_ip[ip]
+
     def check(self, client_ip: str) -> tuple[bool, int]:
         """Record a request if under the limit; otherwise return (False, retry_after_sec)."""
         now = time.monotonic()
         cutoff = now - self.window_seconds
+
+        if len(self._requests_by_ip) >= self.MAX_TRACKED_IPS:
+            self._prune_stale_ips(cutoff)
+
         timestamps = self._requests_by_ip[client_ip]
 
         # Drop timestamps older than the sliding window.

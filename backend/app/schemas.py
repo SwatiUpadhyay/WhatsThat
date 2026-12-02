@@ -1,17 +1,46 @@
 """Pydantic request and response models for the WhatsThat API."""
 
+import re
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
 from app.config import settings
 
+AllowedLanguage = Literal[
+    "English",
+    "Spanish",
+    "French",
+    "German",
+    "Hindi",
+    "Japanese",
+    "Chinese (Simplified)",
+    "Portuguese",
+    "Arabic",
+]
+
+_CONTROL_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def _strip_control_chars(value: str) -> str:
+    """Remove invisible control bytes (preserving tabs and newlines)."""
+    return _CONTROL_CHAR_RE.sub("", value)
+
 
 class ChatTurn(BaseModel):
     """One turn in the WhatsThat conversation history."""
 
     role: Literal["user", "assistant"]
-    content: str = Field(..., min_length=1, max_length=4000)
+    content: str = Field(..., min_length=1, max_length=3000)
+
+    @field_validator("content")
+    @classmethod
+    def sanitize_content(cls, value: str) -> str:
+        """Strip control bytes and ensure turn content is non-empty."""
+        cleaned = _strip_control_chars(value).strip()
+        if not cleaned:
+            raise ValueError("Conversation turn cannot be empty.")
+        return cleaned
 
 
 class ExplainRequest(BaseModel):
@@ -26,14 +55,17 @@ class ExplainRequest(BaseModel):
     page_title: str = Field(default="", max_length=300)
     page_url: str = Field(default="", max_length=2000)
     mode: Literal["explain", "simplify", "followup", "summarize"] = "explain"
-    history: list[ChatTurn] = Field(default_factory=list, max_length=20)
+    depth: Literal["beginner", "professional"] = "beginner"
+    target_language: AllowedLanguage = "English"
+    niche_mode: Literal["general", "finance_regulatory"] = "general"
+    history: list[ChatTurn] = Field(default_factory=list, max_length=12)
     stream: bool = True
 
     @field_validator("selected_text")
     @classmethod
     def validate_selected_text(cls, value: str) -> str:
-        """Trim whitespace and enforce the 1,500-character limit with friendly errors."""
-        cleaned = value.strip()
+        """Trim whitespace, strip control bytes, and enforce the 1,500-character limit."""
+        cleaned = _strip_control_chars(value).strip()
         if not cleaned:
             raise ValueError("Please highlight a word or phrase before asking WhatsThat.")
         if len(cleaned) > settings.max_input_chars:
@@ -42,6 +74,12 @@ class ExplainRequest(BaseModel):
                 f"The maximum is {settings.max_input_chars} characters."
             )
         return cleaned
+
+    @field_validator("surrounding_text", "page_title", "page_url")
+    @classmethod
+    def sanitize_optional_strings(cls, value: str) -> str:
+        """Strip control bytes from optional page metadata fields."""
+        return _strip_control_chars(value)
 
 
 class ExplainResponse(BaseModel):
@@ -74,6 +112,12 @@ class FeedbackRequest(BaseModel):
     explanation: str = Field(default="", max_length=4000)
     page_url: str = Field(default="", max_length=2000)
     mode: str = Field(default="explain", max_length=50)
+
+    @field_validator("selected_text", "explanation", "page_url", "mode")
+    @classmethod
+    def sanitize_feedback_fields(cls, value: str) -> str:
+        """Strip control characters from feedback strings."""
+        return _strip_control_chars(value)
 
 
 class FeedbackResponse(BaseModel):

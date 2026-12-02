@@ -1,6 +1,16 @@
 """FastAPI entrypoint for the WhatsThat backend."""
 
+from collections import deque
 import logging
+from pathlib import Path
+import re
+import sys
+
+# Ensure backend/ is on sys.path so imports work when deployed from repo root (e.g. Vercel).
+_BACKEND_DIR = str(Path(__file__).resolve().parent.parent)
+if _BACKEND_DIR not in sys.path:
+    sys.path.insert(0, _BACKEND_DIR)
+
 from fastapi import FastAPI, HTTPException, Request, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -29,8 +39,8 @@ app = FastAPI(
     description="Backend API for the WhatsThat browser extension.",
 )
 
-# In-memory storage for thumbs up/down user feedback
-feedback_records: list[dict] = []
+# Bounded in-memory storage for thumbs up/down user feedback (prevents memory growth).
+feedback_records: deque[dict] = deque(maxlen=200)
 
 # Only the extension service worker should call this backend, plus local testing tools.
 app.add_middleware(
@@ -56,8 +66,18 @@ async def validation_exception_handler(
     # Strip Pydantic's default 'Value error, ' prefix when present.
     friendly_msg = first_msg.replace("Value error, ", "")
     return JSONResponse(
-        status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+        status_code=422,
         content={"detail": friendly_msg},
+    )
+
+
+@app.exception_handler(Exception)
+async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
+    """Catch unexpected server errors safely without leaking stack traces."""
+    logger.exception("Unhandled backend error on %s", request.url.path)
+    return JSONResponse(
+        status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+        content={"detail": "An unexpected server error occurred. Please try again shortly."},
     )
 
 
@@ -113,17 +133,25 @@ async def explain_text(payload: ExplainRequest, request: Request) -> Response | 
     )
 
 
+def _sanitize_log_text(value: str, limit: int = 60) -> str:
+    """Strip newlines and control characters to prevent terminal log injection."""
+    return re.sub(r"[\r\n\x00-\x1f\x7f]", " ", value)[:limit]
+
+
 @app.post("/feedback", response_model=FeedbackResponse)
-async def submit_feedback(payload: FeedbackRequest) -> FeedbackResponse:
-    """Record user thumbs up/down feedback on an explanation."""
+async def submit_feedback(payload: FeedbackRequest, request: Request) -> FeedbackResponse:
+    """Record user thumbs up/down feedback on an explanation (rate-limited)."""
+    enforce_rate_limit(request, rate_limiter)
+
     record = payload.model_dump()
     feedback_records.append(record)
 
-    # Clearly print the feedback to the backend terminal
     rating_icon = "👍 Thumbs UP" if payload.rating == "up" else "👎 Thumbs DOWN"
-    preview = (payload.selected_text or payload.explanation or "").replace("\n", " ")[:60]
+    preview = _sanitize_log_text(payload.selected_text or payload.explanation or "")
+    safe_mode = _sanitize_log_text(payload.mode, limit=25)
+    safe_url = _sanitize_log_text(payload.page_url, limit=120)
     print(
-        f"[WhatsThat Feedback] {rating_icon} | Mode: {payload.mode} | Text: \"{preview}\" | URL: {payload.page_url}",
+        f'[WhatsThat Feedback] {rating_icon} | Mode: {safe_mode} | Text: "{preview}" | URL: {safe_url}',
         flush=True,
     )
 
