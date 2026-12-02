@@ -102,6 +102,7 @@ class HealthResponse(BaseModel):
     version: str
     model: str
     api_key_configured: bool
+    access_code_required: bool = False
 
 
 class FeedbackRequest(BaseModel):

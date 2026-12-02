@@ -2,8 +2,22 @@
 // Bridges content script/sidepanel with the Python backend, manages side panel opening,
 // and routes user ratings/feedback.
 
-// Central backend URL config (updated to the deployed URL in Phase 8).
+// Central backend URL config (updated to the deployed URL when going live).
 const BACKEND_BASE_URL = "http://127.0.0.1:8000";
+
+async function getBackendHeaders() {
+  const headers = { "Content-Type": "application/json" };
+  try {
+    const result = await chrome.storage.local.get(["whatsThatPrefs"]);
+    const code = (result?.whatsThatPrefs?.access_code || "").trim();
+    if (code) {
+      headers["X-WhatsThat-Code"] = code;
+    }
+  } catch {
+    // Ignore storage read errors and proceed without access code header.
+  }
+  return headers;
+}
 
 chrome.runtime.onInstalled.addListener((details) => {
   console.log("[WhatsThat] Service worker installed/updated:", details.reason);
@@ -68,9 +82,10 @@ chrome.runtime.onConnect.addListener((port) => {
     }, 35000);
 
     try {
+      const headers = await getBackendHeaders();
       const response = await fetch(`${BACKEND_BASE_URL}/explain`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         signal: abortController.signal,
         body: JSON.stringify({
           selected_text: message.payload?.selected_text || "",
@@ -196,11 +211,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message?.type === "FEEDBACK_REQUEST") {
-    fetch(`${BACKEND_BASE_URL}/feedback`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(message.payload || {}),
-    })
+    getBackendHeaders()
+      .then((headers) =>
+        fetch(`${BACKEND_BASE_URL}/feedback`, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(message.payload || {}),
+        })
+      )
       .then((res) => res.json())
       .then((data) => sendResponse({ ok: true, data }))
       .catch((err) => {

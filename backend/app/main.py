@@ -1,6 +1,7 @@
 """FastAPI entrypoint for the WhatsThat backend."""
 
 from collections import deque
+import hmac
 import logging
 from pathlib import Path
 import re
@@ -47,13 +48,29 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Content-Type"],
+    allow_headers=["Content-Type", "X-WhatsThat-Code"],
 )
 
 rate_limiter = InMemoryRateLimiter(
     max_requests=settings.rate_limit_requests,
     window_seconds=settings.rate_limit_window_seconds,
 )
+
+
+def verify_access_code(request: Request) -> None:
+    """Require a matching X-WhatsThat-Code header when ACCESS_CODE is configured."""
+    expected = settings.access_code.strip()
+    if not expected:
+        return
+    provided = request.headers.get("x-whatsthat-code", "").strip()
+    if not provided or not hmac.compare_digest(provided, expected):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=(
+                "Access code is missing or incorrect. "
+                "Open WhatsThat Side Panel -> Preferences and enter your access code."
+            ),
+        )
 
 
 @app.exception_handler(RequestValidationError)
@@ -90,6 +107,7 @@ async def health_check() -> HealthResponse:
         version=settings.app_version,
         model=settings.ai_model_name,
         api_key_configured=bool(settings.gemini_api_key.strip()),
+        access_code_required=bool(settings.access_code.strip()),
     )
 
 
@@ -99,7 +117,8 @@ async def health_check() -> HealthResponse:
     responses={200: {"model": ExplainResponse}},
 )
 async def explain_text(payload: ExplainRequest, request: Request) -> Response | ExplainResponse:
-    """Validate input, enforce per-IP rate limits, and stream or return an AI explanation."""
+    """Validate access code, enforce per-IP rate limits, and stream or return an AI explanation."""
+    verify_access_code(request)
     enforce_rate_limit(request, rate_limiter)
 
     if payload.stream:
@@ -140,7 +159,8 @@ def _sanitize_log_text(value: str, limit: int = 60) -> str:
 
 @app.post("/feedback", response_model=FeedbackResponse)
 async def submit_feedback(payload: FeedbackRequest, request: Request) -> FeedbackResponse:
-    """Record user thumbs up/down feedback on an explanation (rate-limited)."""
+    """Record user thumbs up/down feedback on an explanation (access-checked & rate-limited)."""
+    verify_access_code(request)
     enforce_rate_limit(request, rate_limiter)
 
     record = payload.model_dump()

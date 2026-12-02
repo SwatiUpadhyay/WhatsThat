@@ -266,3 +266,47 @@ def test_build_contents_wraps_untrusted_data_and_strips_control_bytes():
     assert "\x00" not in prompt_text
     assert "<page_context>" in prompt_text
     assert "<user_selection>" in prompt_text
+
+
+def test_access_code_protects_endpoints_when_configured(monkeypatch):
+    """Verify ACCESS_CODE rejects unauthorized calls with 401 and allows valid headers."""
+    import app.main as main_module
+    from app.config import Settings
+
+    protected_settings = Settings(
+        gemini_api_key=settings.gemini_api_key,
+        access_code="secret-demo-code",
+    )
+    monkeypatch.setattr(main_module, "settings", protected_settings)
+
+    health = client.get("/health")
+    assert health.status_code == 200
+    assert health.json()["access_code_required"] is True
+    assert "secret-demo-code" not in health.text
+
+    unauth_explain = client.post(
+        "/explain",
+        json={"selected_text": "photosynthesis", "stream": True},
+    )
+    assert unauth_explain.status_code == 401
+
+    wrong_feedback = client.post(
+        "/feedback",
+        headers={"X-WhatsThat-Code": "wrong-code"},
+        json={"rating": "up", "selected_text": "ok"},
+    )
+    assert wrong_feedback.status_code == 401
+
+    valid_feedback = client.post(
+        "/feedback",
+        headers={"X-WhatsThat-Code": "secret-demo-code"},
+        json={"rating": "up", "selected_text": "ok"},
+    )
+    assert valid_feedback.status_code == 200
+
+    valid_explain = client.post(
+        "/explain",
+        headers={"X-WhatsThat-Code": "secret-demo-code"},
+        json={"selected_text": "photosynthesis", "stream": True},
+    )
+    assert valid_explain.status_code == 200

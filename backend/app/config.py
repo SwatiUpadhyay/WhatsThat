@@ -23,6 +23,9 @@ class Settings:
     ai_api_url: str = os.getenv("AI_API_URL", "https://generativelanguage.googleapis.com")
     gemini_api_key: str = os.getenv("GEMINI_API_KEY", "")
 
+    # Optional access passcode to protect a deployed backend from unauthorized public use.
+    access_code: str = os.getenv("ACCESS_CODE", "")
+
     # Input limits to protect the free quota and user privacy.
     max_input_chars: int = 1500
     max_context_chars: int = 4000

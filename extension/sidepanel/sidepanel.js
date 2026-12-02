@@ -10,6 +10,7 @@ const DEFAULT_PREFS = {
   depth: "beginner",
   target_language: "English",
   niche_mode: "general",
+  access_code: "",
 };
 
 let prefs = { ...DEFAULT_PREFS };
@@ -40,6 +41,7 @@ const settingsDrawer = document.getElementById("settings-drawer");
 const settingDepth = document.getElementById("setting-depth");
 const settingLanguage = document.getElementById("setting-language");
 const settingNiche = document.getElementById("setting-niche");
+const settingAccessCode = document.getElementById("setting-access-code");
 const applySettingsBtn = document.getElementById("apply-settings-btn");
 
 const contextBanner = document.getElementById("context-banner");
@@ -337,7 +339,8 @@ function saveConversation() {
 function formatPrefsSummary(p) {
   const depthLabel = p.depth === "professional" ? "Professional" : "Beginner";
   const nicheLabel = p.niche_mode === "finance_regulatory" ? "Financial & Regulatory" : "General";
-  return `${depthLabel} · ${p.target_language || "English"} · ${nicheLabel}`;
+  const codeBadge = (p.access_code || "").trim() ? " · Passcode set" : "";
+  return `${depthLabel} · ${p.target_language || "English"} · ${nicheLabel}${codeBadge}`;
 }
 
 function applyPrefsToUI(nextPrefs) {
@@ -345,6 +348,7 @@ function applyPrefsToUI(nextPrefs) {
   if (settingDepth) settingDepth.value = prefs.depth;
   if (settingLanguage) settingLanguage.value = prefs.target_language;
   if (settingNiche) settingNiche.value = prefs.niche_mode;
+  if (settingAccessCode) settingAccessCode.value = prefs.access_code || "";
   if (activePrefsPill) activePrefsPill.textContent = formatPrefsSummary(prefs);
 }
 
@@ -353,6 +357,7 @@ function savePrefsFromUI() {
     depth: settingDepth ? settingDepth.value : DEFAULT_PREFS.depth,
     target_language: settingLanguage ? settingLanguage.value : DEFAULT_PREFS.target_language,
     niche_mode: settingNiche ? settingNiche.value : DEFAULT_PREFS.niche_mode,
+    access_code: settingAccessCode ? settingAccessCode.value.trim() : "",
   };
   if (activePrefsPill) activePrefsPill.textContent = formatPrefsSummary(prefs);
   chrome.storage.local.set({ [STORAGE_PREFS_KEY]: prefs });
@@ -680,7 +685,7 @@ if (welcomeSummarizeBtn) {
   welcomeSummarizeBtn.addEventListener("click", summarizeActivePage);
 }
 
-[settingDepth, settingLanguage, settingNiche].forEach((el) => {
+[settingDepth, settingLanguage, settingNiche, settingAccessCode].forEach((el) => {
   if (el) {
     el.addEventListener("change", savePrefsFromUI);
   }
