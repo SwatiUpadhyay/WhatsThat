@@ -310,3 +310,99 @@ def test_access_code_protects_endpoints_when_configured(monkeypatch):
         json={"selected_text": "photosynthesis", "stream": True},
     )
     assert valid_explain.status_code == 200
+
+
+def test_greetings_respond_warmly_without_context():
+    """Verify greetings and typo small talk reply warmly without context or quotes."""
+    for greeting in ("Hi!", "helllo", "Good morning", "how r yu?", "thankyou", "thnks", "bye"):
+        res = client.post(
+            "/explain",
+            json={
+                "selected_text": greeting,
+                "surrounding_text": "Some prior page paragraph.",
+                "mode": "followup",
+                "stream": False,
+            },
+        )
+        assert res.status_code == 200
+        data = res.json()
+        explanation = data["explanation"]
+        assert data["needs_clarification"] is False
+        assert data["supporting_quote"] is None
+        assert "not enough" not in explanation.lower()
+        assert "source:" not in explanation.lower()
+        assert "based on" not in explanation.lower()
+        assert "explain words or phrases" in explanation.lower()
+
+    # Highlighting 'hello' inside an article with explain mode should NOT trigger greeting shortcut.
+    from app.ai_client import match_greeting_reply
+    from app.schemas import ExplainRequest
+
+    article_req = ExplainRequest(
+        selected_text="hello",
+        surrounding_text="The word hello became popular with the invention of the telephone.",
+        mode="explain",
+    )
+    assert match_greeting_reply(article_req) is None
+
+
+def test_greetings_mention_page_title_and_example_questions(monkeypatch):
+    """Verify greetings mention known page titles and suggest two questions without quotes."""
+    import app.ai_client as ai_client_module
+    from app.config import Settings
+
+    offline_settings = Settings(gemini_api_key="")
+    monkeypatch.setattr(ai_client_module, "settings", offline_settings)
+
+    cases = [
+        ("helllo", "Hi there!"),
+        ("how are you", "I'm doing well, thanks for asking!"),
+        ("thankyou", "You're welcome!"),
+        ("byeee", "Bye, take care!"),
+    ]
+    for msg, expected_opener in cases:
+        res = client.post(
+            "/explain",
+            json={
+                "selected_text": msg,
+                "page_title": "Photosynthesis Basics",
+                "mode": "followup",
+                "stream": False,
+            },
+        )
+        assert res.status_code == 200
+        data = res.json()
+        text = data["explanation"]
+        assert text.startswith(expected_opener)
+        assert "Photosynthesis Basics" in text
+        assert text.count("?") >= 2
+        assert data["supporting_quote"] is None
+        assert data["needs_clarification"] is False
+        assert "based on" not in text.lower()
+        assert "not enough" not in text.lower()
+
+    # Verify streaming SSE mode also emits valid chunk + done with null supporting_quote.
+    stream_res = client.post(
+        "/explain",
+        json={
+            "selected_text": "helllo",
+            "page_title": "Photosynthesis Basics",
+            "mode": "followup",
+            "stream": True,
+        },
+    )
+    assert stream_res.status_code == 200
+    assert '"supporting_quote": null' in stream_res.text
+    assert '"needs_clarification": false' in stream_res.text
+    assert "Photosynthesis Basics" in stream_res.text
+
+
+def test_acronym_prompt_rule_and_short_acronym_not_treated_as_greeting():
+    """Verify short acronyms like 'os' are NOT mistaken for greetings and system prompt guides acronym matching."""
+    from app.ai_client import WHATS_THAT_SYSTEM_PROMPT, classify_small_talk_opener
+
+    assert classify_small_talk_opener("os") is None
+    assert classify_small_talk_opener("OS") is None
+    assert classify_small_talk_opener("api") is None
+    assert "acronym" in WHATS_THAT_SYSTEM_PROMPT.lower()
+    assert "case-insensitively" in WHATS_THAT_SYSTEM_PROMPT.lower()

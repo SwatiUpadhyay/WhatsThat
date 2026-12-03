@@ -98,6 +98,16 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
     )
 
 
+@app.get("/")
+async def root() -> dict[str, str]:
+    """Friendly root endpoint confirming the API is online."""
+    return {
+        "app": settings.app_name,
+        "status": "ok",
+        "health": "/health",
+    }
+
+
 @app.get("/health", response_model=HealthResponse)
 async def health_check() -> HealthResponse:
     """Confirm the server is healthy and report whether GEMINI_API_KEY is configured."""

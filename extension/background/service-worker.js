@@ -2,8 +2,8 @@
 // Bridges content script/sidepanel with the Python backend, manages side panel opening,
 // and routes user ratings/feedback.
 
-// Central backend URL config (updated to the deployed URL when going live).
-const BACKEND_BASE_URL = "http://127.0.0.1:8000";
+// Central backend URL config (live Vercel deployment).
+const BACKEND_BASE_URL = "https://whatsthat-kappa.vercel.app";
 
 async function getBackendHeaders() {
   const headers = { "Content-Type": "application/json" };
@@ -187,7 +187,7 @@ chrome.runtime.onConnect.addListener((port) => {
       }
       safePost({
         type: "error",
-        message: `Could not reach the WhatsThat backend at ${BACKEND_BASE_URL}. Make sure your local server is running.`,
+        message: `Could not reach the WhatsThat backend at ${BACKEND_BASE_URL}. Please check your internet connection and try again.`,
       });
     } finally {
       clearTimeout(timeoutId);

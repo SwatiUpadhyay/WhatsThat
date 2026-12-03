@@ -25,6 +25,7 @@
   const MAX_SUMMARY_CONTEXT_CHARS = 3500;
   const MAX_CACHE_ENTRIES = 50;
   const IDLE_TIMEOUT_MS = 3 * 60 * 1000; // 3 minutes
+  const IDLE_DISMISS_DELAY_MS = 1500; // Auto-hide idle toast ~1.5s after activity resumes
 
   // --- 1. Privacy & Sensitive Page Guards ---
 
@@ -117,10 +118,20 @@
       return "";
     }
 
-    const block =
+    let block =
       startEl.closest("p, li, blockquote, td, th, dd, figcaption, pre") ||
       startEl.closest("article, section, div") ||
       startEl;
+
+    while (
+      block &&
+      block.parentElement &&
+      block !== document.body &&
+      (block.innerText || block.textContent || "").replace(/\s+/g, " ").trim().length <
+        selectedText.length + 60
+    ) {
+      block = block.parentElement;
+    }
 
     const rawText = (block.innerText || block.textContent || "").replace(/\s+/g, " ").trim();
     if (!rawText) {
@@ -146,24 +157,68 @@
 
   function extractPageOverview() {
     const container =
-      document.querySelector("article, main, #mw-content-text, .entry-content, .post-content") ||
-      document.body;
+      document.querySelector(
+        "article, main, [role='main'], #mw-content-text, .entry-content, .post-content, #rcnt"
+      ) || document.body;
 
-    const blocks = Array.from(container.querySelectorAll("h1, h2, h3, p"))
-      .map((el) => {
-        const text = (el.innerText || el.textContent || "").replace(/\s+/g, " ").trim();
-        if (text.length < 25) {
-          return "";
-        }
-        if (el.tagName.startsWith("H")) {
-          return `\n## ${text}\n`;
-        }
-        return text;
-      })
-      .filter(Boolean);
+    if (!container) {
+      return "";
+    }
 
-    const merged = blocks.join("\n\n");
-    return merged.slice(0, MAX_SUMMARY_CONTEXT_CHARS).trim();
+    const seen = new Set();
+    const structuredBlocks = [];
+    let paragraphChars = 0;
+
+    const pushUnique = (targetList, text, prefix = "") => {
+      const normalized = (text || "").replace(/\s+/g, " ").trim();
+      if (normalized.length < 25 || seen.has(normalized)) {
+        return;
+      }
+      seen.add(normalized);
+      targetList.push(prefix ? `${prefix}${normalized}` : normalized);
+    };
+
+    for (const el of container.querySelectorAll("h1, h2, h3, p, li, blockquote, dd")) {
+      if (el.closest("#whatsthat-shadow-host, nav, header, footer, aside, script, style, noscript")) {
+        continue;
+      }
+      const text = el.innerText || el.textContent || "";
+      if (el.tagName === "P" || el.tagName === "BLOCKQUOTE" || el.tagName === "DD") {
+        paragraphChars += text.trim().length;
+      }
+      if (el.tagName.startsWith("H")) {
+        pushUnique(structuredBlocks, text, "\n## ");
+      } else if (el.tagName === "LI") {
+        pushUnique(structuredBlocks, text, "- ");
+      } else {
+        pushUnique(structuredBlocks, text);
+      }
+    }
+
+    // Fallback for Search/AI Overviews and div/span SPAs where prose is not inside <p> tags.
+    if (paragraphChars < 400) {
+      seen.clear();
+      const visualBlocks = [];
+      let totalChars = 0;
+      const rawLines = (container.innerText || "").split(/\r?\n+/);
+      for (const rawLine of rawLines) {
+        const normalized = rawLine.replace(/\s+/g, " ").trim();
+        if (normalized.length < 25 || seen.has(normalized)) {
+          continue;
+        }
+        seen.add(normalized);
+        visualBlocks.push(normalized);
+        totalChars += normalized.length + 2;
+        if (totalChars >= MAX_SUMMARY_CONTEXT_CHARS) {
+          break;
+        }
+      }
+      if (visualBlocks.length > 0) {
+        return visualBlocks.join("\n\n").slice(0, MAX_SUMMARY_CONTEXT_CHARS).trim();
+      }
+    }
+
+    return structuredBlocks.join("\n\n").slice(0, MAX_SUMMARY_CONTEXT_CHARS).trim();
   }
 
   // --- 3. Shadow DOM UI Setup ---
@@ -803,6 +858,29 @@
 
   let hasShownIdleToast = false;
   let lastActivityTime = Date.now();
+  let idleDismissTimer = null;
+
+  function cancelIdleToastDismiss() {
+    if (idleDismissTimer !== null) {
+      clearTimeout(idleDismissTimer);
+      idleDismissTimer = null;
+    }
+  }
+
+  function hideIdleToast() {
+    cancelIdleToastDismiss();
+    idleToast.classList.remove("is-visible");
+  }
+
+  function scheduleIdleToastDismiss(delayMs = IDLE_DISMISS_DELAY_MS) {
+    if (!idleToast.classList.contains("is-visible") || idleDismissTimer !== null) {
+      return;
+    }
+    idleDismissTimer = setTimeout(() => {
+      idleDismissTimer = null;
+      idleToast.classList.remove("is-visible");
+    }, delayMs);
+  }
 
   function disconnectActivePort() {
     if (activePort) {
@@ -820,7 +898,7 @@
     labelEl.textContent = isEnabled ? "WhatsThat: ON" : "WhatsThat: OFF";
     if (!isEnabled) {
       hidePopup();
-      idleToast.classList.remove("is-visible");
+      hideIdleToast();
     }
   }
 
@@ -1016,6 +1094,7 @@
   function startExplanation(rect, selectedText, surroundingText, mode = "explain") {
     const requestId = ++currentRequestId;
     disconnectActivePort();
+    hideIdleToast();
 
     currentSelectionContext = {
       rect,
@@ -1165,14 +1244,30 @@
 
   // --- 5. Idle Detection ---
 
-  function recordActivity() {
+  function recordActivity(event) {
     lastActivityTime = Date.now();
+    if (!idleToast.classList.contains("is-visible")) {
+      return;
+    }
+    const path = typeof event?.composedPath === "function" ? event.composedPath() : [];
+    if (path.includes(idleToast)) {
+      cancelIdleToastDismiss();
+      return;
+    }
+    scheduleIdleToastDismiss();
   }
 
   window.addEventListener("mousemove", recordActivity, { passive: true });
+  window.addEventListener("mousedown", recordActivity, { passive: true });
   window.addEventListener("keydown", recordActivity, { passive: true });
   window.addEventListener("scroll", recordActivity, { passive: true });
   window.addEventListener("click", recordActivity, { passive: true });
+  document.addEventListener("selectionchange", recordActivity, { passive: true });
+
+  idleToast.addEventListener("mouseenter", cancelIdleToastDismiss);
+  idleToast.addEventListener("mouseleave", () => {
+    scheduleIdleToastDismiss();
+  });
 
   setInterval(() => {
     if (!isEnabled || hasShownIdleToast) {
@@ -1181,6 +1276,7 @@
     const idleDuration = Date.now() - lastActivityTime;
     if (idleDuration >= IDLE_TIMEOUT_MS) {
       hasShownIdleToast = true;
+      cancelIdleToastDismiss();
       idleToast.classList.add("is-visible");
     }
   }, 10000);
@@ -1252,12 +1348,12 @@
 
   toastClose.addEventListener("click", (event) => {
     event.stopPropagation();
-    idleToast.classList.remove("is-visible");
+    hideIdleToast();
   });
 
   summarizeBtn.addEventListener("click", (event) => {
     event.stopPropagation();
-    idleToast.classList.remove("is-visible");
+    hideIdleToast();
     const overviewText = extractPageOverview();
     startExplanation(
       null,
@@ -1305,7 +1401,7 @@
   document.addEventListener("keydown", (event) => {
     if (event.key === "Escape") {
       hidePopup();
-      idleToast.classList.remove("is-visible");
+      hideIdleToast();
     }
   });
 

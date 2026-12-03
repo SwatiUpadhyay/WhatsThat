@@ -501,6 +501,73 @@ function streamToSidePanel({
 
 // --- Actions: Follow-up & 5-Bullet Page Summary ---
 
+function mergeContextWithOverview(focusedText, overviewText) {
+  const focused = (focusedText || "").trim();
+  const overview = (overviewText || "").trim();
+  if (!focused) return overview.slice(0, 3800);
+  if (!overview || overview.includes(focused)) {
+    return (overview.length > focused.length ? overview : focused).slice(0, 3800);
+  }
+  return `${focused}\n\n${overview}`.slice(0, 3800);
+}
+
+function resolveActivePageContext(callback) {
+  const currentCtx = conversationState.context || {};
+
+  chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
+    const activeTab = tabs && tabs[0];
+    if (!activeTab || typeof activeTab.id !== "number") {
+      callback(currentCtx);
+      return;
+    }
+
+    chrome.tabs.sendMessage(activeTab.id, { type: "GET_PAGE_OVERVIEW" }, (response) => {
+      if (chrome.runtime.lastError || !response) {
+        const fallbackTitle = (activeTab.title || "").trim().slice(0, 280);
+        if (fallbackTitle && !currentCtx.page_title) {
+          conversationState.context = {
+            ...currentCtx,
+            page_title: fallbackTitle,
+            page_url: (activeTab.url || currentCtx.page_url || "").slice(0, 1900),
+          };
+          saveConversation();
+        }
+        callback(conversationState.context || currentCtx);
+        return;
+      }
+
+      const liveUrl = (response.url || activeTab.url || "").trim().slice(0, 1900);
+      const liveTitle = (response.title || activeTab.title || "").trim().slice(0, 280);
+      const liveOverview = (response.overview || "").trim();
+      const storedUrl = (currentCtx.page_url || "").trim();
+      const isNewPage = Boolean(liveUrl && storedUrl && liveUrl !== storedUrl);
+
+      if (isNewPage || !(currentCtx.page_title || "").trim() || !(currentCtx.surrounding_text || "").trim()) {
+        conversationState.context = {
+          selected_text: isNewPage ? "" : currentCtx.selected_text || "",
+          surrounding_text: (isNewPage
+            ? liveOverview
+            : mergeContextWithOverview(currentCtx.surrounding_text, liveOverview)
+          ).slice(0, 3800),
+          page_title: liveTitle || currentCtx.page_title || "",
+          page_url: liveUrl || storedUrl,
+        };
+        saveConversation();
+        callback(conversationState.context);
+        return;
+      }
+
+      // Same page with existing highlight focus: enrich request with full page overview without dropping banner topic.
+      const combinedSurrounding = mergeContextWithOverview(currentCtx.surrounding_text, liveOverview);
+      callback({
+        ...currentCtx,
+        page_title: liveTitle || currentCtx.page_title || "",
+        surrounding_text: combinedSurrounding,
+      });
+    });
+  });
+}
+
 function sendFollowup() {
   if (isGenerating) return;
 
@@ -514,6 +581,7 @@ function sendFollowup() {
     return;
   }
 
+  setInputsDisabled(true);
   userInput.value = "";
   userInput.style.height = "auto";
 
@@ -525,14 +593,16 @@ function sendFollowup() {
       content: t.content.trim().slice(0, 2800),
     }));
 
-  streamToSidePanel({
-    displayPrompt: text,
-    requestText: text,
-    surroundingText: conversationState.context.surrounding_text || "",
-    pageTitle: conversationState.context.page_title || "",
-    pageUrl: conversationState.context.page_url || "",
-    mode: "followup",
-    historyTurns: historyPayload,
+  resolveActivePageContext((ctx) => {
+    streamToSidePanel({
+      displayPrompt: text,
+      requestText: text,
+      surroundingText: ctx.surrounding_text || "",
+      pageTitle: ctx.page_title || "",
+      pageUrl: ctx.page_url || "",
+      mode: "followup",
+      historyTurns: historyPayload,
+    });
   });
 }
 
