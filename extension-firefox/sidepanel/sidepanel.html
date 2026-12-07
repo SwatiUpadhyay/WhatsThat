@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WhatsThat Assistant</title>
+    <style>
+      :root {
+        --wt-bg: #f8fafc;
+        --wt-surface: #ffffff;
+        --wt-surface-alt: #f1f5f9;
+        --wt-border: #e2e8f0;
+        --wt-text: #0f172a;
+        --wt-text-muted: #64748b;
+        --wt-accent: #4f46e5;
+        --wt-accent-hover: #4338ca;
+        --wt-accent-soft: #eef2ff;
+        --wt-danger: #dc2626;
+        --wt-danger-bg: #fef2f2;
+        --wt-danger-border: #fecaca;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        height: 100vh;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        color: var(--wt-text);
+        background-color: var(--wt-bg);
+      }
+
+      /* Header */
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 11px 14px;
+        background: var(--wt-surface);
+        border-bottom: 1px solid var(--wt-border);
+      }
+
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+      }
+
+      .brand-mark {
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        background: var(--wt-accent);
+        color: #ffffff;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+
+      .brand-title {
+        margin: 0;
+        font-size: 0.98rem;
+        font-weight: 700;
+        color: var(--wt-text);
+        line-height: 1.15;
+      }
+
+      .brand-sub {
+        font-size: 0.72rem;
+        color: var(--wt-text-muted);
+        margin-top: 1px;
+      }
+
+      .header-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .clear-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        border: 1px solid var(--wt-danger-border);
+        background: var(--wt-danger-bg);
+        color: var(--wt-danger);
+        padding: 5px 10px;
+        border-radius: 7px;
+        font-size: 0.74rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.15s ease;
+      }
+
+      .clear-btn:hover {
+        background: var(--wt-danger);
+        color: #ffffff;
+        border-color: var(--wt-danger);
+      }
+
+      .icon-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        border: 1px solid var(--wt-border);
+        background: var(--wt-surface);
+        color: var(--wt-text-muted);
+        border-radius: 7px;
+        cursor: pointer;
+        transition: all 0.15s ease;
+      }
+
+      .icon-btn:hover {
+        background: var(--wt-surface-alt);
+        color: var(--wt-text);
+      }
+
+      /* Toolbar */
+      .toolbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 8px 14px;
+        background: var(--wt-surface);
+        border-bottom: 1px solid var(--wt-border);
+      }
+
+      .toolbar-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        background: var(--wt-surface-alt);
+        border: 1px solid var(--wt-border);
+        border-radius: 7px;
+        padding: 5px 10px;
+        font-size: 0.76rem;
+        font-weight: 600;
+        color: #334155;
+        cursor: pointer;
+        transition: all 0.15s ease;
+      }
+
+      .toolbar-btn:hover:not(:disabled) {
+        background: #e2e8f0;
+        color: var(--wt-text);
+      }
+
+      .toolbar-btn:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+
+      .toolbar-btn.is-active {
+        background: var(--wt-accent-soft);
+        border-color: #c7d2fe;
+        color: var(--wt-accent);
+      }
+
+      .prefs-strip {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 5px 14px;
+        background: #f8fafc;
+        border-bottom: 1px solid var(--wt-border);
+        font-size: 0.72rem;
+        color: var(--wt-text-muted);
+      }
+
+      .prefs-pill {
+        background: transparent;
+        border: none;
+        padding: 0;
+        font-size: 0.72rem;
+        font-weight: 600;
+        color: var(--wt-accent);
+        cursor: pointer;
+      }
+
+      .prefs-pill:hover {
+        text-decoration: underline;
+      }
+
+      /* Preferences Drawer */
+      .settings-drawer {
+        display: none;
+        flex-direction: column;
+        gap: 10px;
+        padding: 12px 14px;
+        background: var(--wt-surface);
+        border-bottom: 1px solid var(--wt-border);
+        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);
+      }
+
+      .settings-drawer.open {
+        display: flex;
+      }
+
+      .setting-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .setting-label {
+        font-size: 0.78rem;
+        font-weight: 600;
+        color: #334155;
+      }
+
+      .setting-select {
+        min-width: 175px;
+        padding: 5px 8px;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        font-size: 0.78rem;
+        color: var(--wt-text);
+        background: var(--wt-surface);
+        outline: none;
+      }
+
+      .setting-select:focus {
+        border-color: var(--wt-accent);
+      }
+
+      .drawer-footer {
+        display: flex;
+        justify-content: flex-end;
+        padding-top: 4px;
+      }
+
+      .apply-btn {
+        background: var(--wt-accent);
+        color: #ffffff;
+        border: none;
+        border-radius: 7px;
+        padding: 6px 14px;
+        font-size: 0.76rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background-color 0.15s ease;
+      }
+
+      .apply-btn:hover {
+        background: var(--wt-accent-hover);
+      }
+
+      /* Active Context Banner */
+      .context-banner {
+        display: none;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 14px;
+        background: var(--wt-accent-soft);
+        border-bottom: 1px solid #c7d2fe;
+        font-size: 0.74rem;
+        color: #312e81;
+      }
+
+      .context-banner.visible {
+        display: flex;
+      }
+
+      .context-banner-text {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        font-weight: 500;
+      }
+
+      /* Messages Area */
+      #chat-messages {
+        flex: 1;
+        overflow-y: auto;
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+
+      .empty-state {
+        margin: auto;
+        width: 100%;
+        max-width: 290px;
+        background: var(--wt-surface);
+        border: 1px solid var(--wt-border);
+        border-radius: 12px;
+        padding: 18px 16px;
+        text-align: center;
+        box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+      }
+
+      .empty-icon {
+        width: 36px;
+        height: 36px;
+        margin: 0 auto 10px;
+        border-radius: 10px;
+        background: var(--wt-accent-soft);
+        color: var(--wt-accent);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+
+      .empty-title {
+        margin: 0 0 6px;
+        font-size: 0.92rem;
+        font-weight: 700;
+        color: var(--wt-text);
+      }
+
+      .empty-desc {
+        margin: 0 0 12px;
+        font-size: 0.78rem;
+        color: var(--wt-text-muted);
+        line-height: 1.45;
+      }
+
+      .empty-steps {
+        margin: 0 0 14px;
+        padding-left: 16px;
+        text-align: left;
+        font-size: 0.76rem;
+        color: #475569;
+        line-height: 1.55;
+      }
+
+      .welcome-cta {
+        width: 100%;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        background: var(--wt-accent);
+        color: #ffffff;
+        border: none;
+        border-radius: 8px;
+        padding: 8px 12px;
+        font-size: 0.8rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background-color 0.15s ease;
+      }
+
+      .welcome-cta:hover {
+        background: var(--wt-accent-hover);
+      }
+
+      /* Message Rows with User vs AI Icons */
+      .msg-row {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+        max-width: 94%;
+      }
+
+      .msg-row.user {
+        align-self: flex-end;
+        align-items: flex-end;
+      }
+
+      .msg-row.assistant {
+        align-self: flex-start;
+        align-items: flex-start;
+      }
+
+      .msg-role-header {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 0.7rem;
+        font-weight: 600;
+        color: var(--wt-text-muted);
+        padding: 0 2px;
+      }
+
+      .role-avatar {
+        width: 18px;
+        height: 18px;
+        border-radius: 5px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+      }
+
+      .role-avatar.assistant {
+        background: var(--wt-accent);
+        color: #ffffff;
+      }
+
+      .role-avatar.user {
+        background: #e2e8f0;
+        color: #475569;
+      }
+
+      .chat-bubble {
+        padding: 10px 13px;
+        border-radius: 12px;
+        font-size: 0.85rem;
+        line-height: 1.5;
+        word-break: break-word;
+      }
+
+      .chat-bubble.user {
+        background: #eef2ff;
+        color: #1e1b4b;
+        border: 1px solid #c7d2fe;
+        border-top-right-radius: 3px;
+        white-space: pre-wrap;
+      }
+
+      .chat-bubble.assistant {
+        background: var(--wt-surface);
+        color: var(--wt-text);
+        border: 1px solid var(--wt-border);
+        border-top-left-radius: 3px;
+        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+      }
+
+      .chat-content p {
+        margin: 0 0 7px;
+      }
+
+      .chat-content p:last-child,
+      .chat-content ul:last-child {
+        margin-bottom: 0;
+      }
+
+      .chat-content ul {
+        margin: 4px 0 8px;
+        padding-left: 18px;
+      }
+
+      .chat-content li {
+        margin-bottom: 6px;
+      }
+
+      .chat-content strong {
+        font-weight: 700;
+        color: #0f172a;
+      }
+
+      .chat-content code {
+        background: #f1f5f9;
+        padding: 1px 4px;
+        border-radius: 4px;
+        font-size: 0.78rem;
+      }
+
+      .chat-bubble.assistant .source-box {
+        margin-top: 8px;
+        padding: 6px 9px;
+        background: #fefce8;
+        border: 1px solid #fef08a;
+        border-radius: 6px;
+        font-size: 0.76rem;
+        color: #713f12;
+      }
+
+      .bubble-actions {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        margin-top: 8px;
+        padding-top: 6px;
+        border-top: 1px solid #f1f5f9;
+      }
+
+      .bubble-action-group {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+      }
+
+      .bubble-icon-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        background: transparent;
+        border: 1px solid transparent;
+        border-radius: 5px;
+        padding: 3px 6px;
+        color: #64748b;
+        font-size: 0.7rem;
+        font-weight: 500;
+        cursor: pointer;
+        transition: all 0.15s ease;
+      }
+
+      .bubble-icon-btn:hover {
+        background: var(--wt-surface-alt);
+        border-color: var(--wt-border);
+        color: var(--wt-text);
+      }
+
+      .bubble-icon-btn.active {
+        background: var(--wt-accent-soft);
+        border-color: #c7d2fe;
+        color: var(--wt-accent);
+      }
+
+      /* Thinking indicator */
+      .loading-indicator {
+        display: none;
+        align-self: flex-start;
+        align-items: center;
+        gap: 8px;
+        margin: 0 14px 8px;
+        background: var(--wt-surface);
+        border: 1px solid var(--wt-border);
+        padding: 7px 12px;
+        border-radius: 10px;
+        font-size: 0.78rem;
+        color: var(--wt-text-muted);
+      }
+
+      .loading-indicator.active {
+        display: flex;
+      }
+
+      .spinner {
+        width: 13px;
+        height: 13px;
+        border: 2px solid #cbd5e1;
+        border-top-color: var(--wt-accent);
+        border-radius: 50%;
+        animation: spin 0.75s linear infinite;
+      }
+
+      @keyframes spin {
+        to { transform: rotate(360deg); }
+      }
+
+      /* Input Container */
+      .input-wrapper {
+        padding: 10px 14px 12px;
+        background: var(--wt-surface);
+        border-top: 1px solid var(--wt-border);
+      }
+
+      .input-container {
+        display: flex;
+        align-items: flex-end;
+        gap: 8px;
+        border: 1px solid #cbd5e1;
+        border-radius: 10px;
+        padding: 6px 6px 6px 10px;
+        background: var(--wt-surface);
+        transition: border-color 0.15s ease, box-shadow 0.15s ease;
+      }
+
+      .input-container:focus-within {
+        border-color: var(--wt-accent);
+        box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.12);
+      }
+
+      .chat-input {
+        flex: 1;
+        resize: none;
+        border: none;
+        padding: 4px 0;
+        font-family: inherit;
+        font-size: 0.84rem;
+        color: var(--wt-text);
+        background: transparent;
+        outline: none;
+        max-height: 110px;
+        min-height: 26px;
+        line-height: 1.4;
+      }
+
+      .send-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        background: var(--wt-accent);
+        color: #ffffff;
+        border: none;
+        padding: 7px 12px;
+        border-radius: 7px;
+        font-size: 0.8rem;
+        font-weight: 600;
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: background-color 0.15s ease;
+      }
+
+      .send-btn:hover:not(:disabled) {
+        background: var(--wt-accent-hover);
+      }
+
+      .send-btn:disabled {
+        background: #94a3b8;
+        cursor: not-allowed;
+      }
+
+      .input-hint {
+        margin-top: 5px;
+        font-size: 0.68rem;
+        color: #94a3b8;
+        text-align: right;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3l1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2z"></path>
+          </svg>
+        </div>
+        <div>
+          <h1 class="brand-title">WhatsThat</h1>
+          <div class="brand-sub">Page-Aware Assistant</div>
+        </div>
+      </div>
+      <div class="header-actions">
+        <button id="clear-btn" class="clear-btn" title="Clear chat, cache, and feedback">
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="3 6 5 6 21 6"></polyline>
+            <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"></path>
+          </svg>
+          <span>Clear Chat</span>
+        </button>
+        <button id="minimize-btn" class="icon-btn" title="Minimize side panel" aria-label="Minimize side panel">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="5" y1="12" x2="19" y2="12"></line>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="toolbar">
+      <button id="summarize-page-btn" class="toolbar-btn">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="8" y1="6" x2="21" y2="6"></line>
+          <line x1="8" y1="12" x2="21" y2="12"></line>
+          <line x1="8" y1="18" x2="21" y2="18"></line>
+          <line x1="3" y1="6" x2="3.01" y2="6"></line>
+          <line x1="3" y1="12" x2="3.01" y2="12"></line>
+          <line x1="3" y1="18" x2="3.01" y2="18"></line>
+        </svg>
+        <span>5-Bullet Summary</span>
+      </button>
+      <button id="toggle-settings-btn" class="toolbar-btn">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <line x1="4" y1="21" x2="4" y2="14"></line>
+          <line x1="4" y1="10" x2="4" y2="3"></line>
+          <line x1="12" y1="21" x2="12" y2="12"></line>
+          <line x1="12" y1="8" x2="12" y2="3"></line>
+          <line x1="20" y1="21" x2="20" y2="16"></line>
+          <line x1="20" y1="12" x2="20" y2="3"></line>
+          <line x1="1" y1="14" x2="7" y2="14"></line>
+          <line x1="9" y1="8" x2="15" y2="8"></line>
+          <line x1="17" y1="16" x2="23" y2="16"></line>
+        </svg>
+        <span>Preferences</span>
+      </button>
+    </div>
+
+    <div class="prefs-strip">
+      <span>Active mode:</span>
+      <button id="active-prefs-pill" class="prefs-pill" title="Click to change preferences">Beginner · English · General</button>
+    </div>
+
+    <div id="settings-drawer" class="settings-drawer">
+      <div class="setting-row">
+        <label for="setting-depth" class="setting-label">Explanation Depth</label>
+        <select id="setting-depth" class="setting-select">
+          <option value="beginner">Beginner (Simple &amp; Clear)</option>
+          <option value="professional">Professional (Technical &amp; Deep)</option>
+        </select>
+      </div>
+
+      <div class="setting-row">
+        <label for="setting-language" class="setting-label">Language</label>
+        <select id="setting-language" class="setting-select">
+          <option value="English">English</option>
+          <option value="Spanish">Spanish</option>
+          <option value="French">French</option>
+          <option value="German">German</option>
+          <option value="Hindi">Hindi</option>
+          <option value="Japanese">Japanese</option>
+          <option value="Chinese (Simplified)">Chinese (Simplified)</option>
+          <option value="Portuguese">Portuguese</option>
+          <option value="Arabic">Arabic</option>
+        </select>
+      </div>
+
+      <div class="setting-row">
+        <label for="setting-niche" class="setting-label">Domain Focus</label>
+        <select id="setting-niche" class="setting-select">
+          <option value="general">General Reading</option>
+          <option value="finance_regulatory">Financial &amp; Regulatory</option>
+        </select>
+      </div>
+
+      <div class="setting-row">
+        <label for="setting-access-code" class="setting-label">Access Code</label>
+        <input
+          id="setting-access-code"
+          type="password"
+          class="setting-select"
+          placeholder="Optional demo passcode"
+          autocomplete="off"
+        />
+      </div>
+
+      <div class="drawer-footer">
+        <button id="apply-settings-btn" type="button" class="apply-btn">Apply &amp; Close</button>
+      </div>
+    </div>
+
+    <div id="context-banner" class="context-banner">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+        <polyline points="14 2 14 8 20 8"></polyline>
+      </svg>
+      <span id="context-banner-text" class="context-banner-text"></span>
+    </div>
+
+    <div id="chat-messages">
+      <div id="empty-state" class="empty-state">
+        <div class="empty-icon">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path>
+          </svg>
+        </div>
+        <h2 class="empty-title">Ready to help you read</h2>
+        <p class="empty-desc">Get instant, grounded explanations without leaving your page.</p>
+        <ol class="empty-steps">
+          <li>Highlight any phrase on a webpage to see an instant popup.</li>
+          <li>Ask follow-up questions here using the same context.</li>
+          <li>Switch Beginner or Professional depth in Preferences.</li>
+        </ol>
+        <button id="welcome-summarize-btn" type="button" class="welcome-cta">
+          Summarize Current Page in 5 Bullets
+        </button>
+      </div>
+    </div>
+
+    <div id="loading-indicator" class="loading-indicator">
+      <div class="spinner"></div>
+      <span>WhatsThat is generating an answer...</span>
+    </div>
+
+    <div class="input-wrapper">
+      <div class="input-container">
+        <textarea
+          id="user-input"
+          class="chat-input"
+          placeholder="Ask a follow-up question about this page..."
+          rows="1"
+        ></textarea>
+        <button id="send-btn" class="send-btn" title="Send message">
+          <span>Send</span>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="22" y1="2" x2="11" y2="13"></line>
+            <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
+          </svg>
+        </button>
+      </div>
+      <div class="input-hint">Press Enter to send · Shift+Enter for new line</div>
+    </div>
+
+    <script src="sidepanel.js"></script>
+  </body>
+</html>
