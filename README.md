@@ -2,22 +2,41 @@
 
 [![WhatsThat CI](https://github.com/uswaati01-stack/whatsthat/actions/workflows/ci.yml/badge.svg)](https://github.com/uswaati01-stack/whatsthat/actions/workflows/ci.yml)
 
-> **A free, privacy-first, page-aware browser extension that explains words and phrases in context.**
+> **A free, privacy-first, page-aware browser extension that explains words, acronyms, and passages in context.**
 
-WhatsThat sits on top of any webpage you visit. Highlight an unfamiliar term, acronym, or concept, and WhatsThat streams a clear, grounded explanation based on the surrounding paragraph—citing supporting passages, simplifying on demand, and carrying the thread into a persistent browser side panel.
+WhatsThat sits cleanly on top of any webpage you visit across **Chromium browsers** (Chrome, Edge, Brave, Opera, Vivaldi) and **Mozilla Firefox**. Highlight an unfamiliar term, acronym, or phrase, and WhatsThat streams a clear, grounded explanation based on the page context—citing supporting passages, simplifying on demand, and carrying the conversation into a persistent side panel / Firefox sidebar.
+
+---
+
+## Quick Install (For Users)
+
+No Python, terminal setup, or API key is required to try the packaged extension (connected to the live Vercel backend at `https://whatsthat-kappa.vercel.app`):
+
+1. Go to [GitHub Releases](https://github.com/uswaati01-stack/whatsthat/releases) and download the latest package for your browser:
+   - **Chrome / Edge / Brave / Opera / Vivaldi:** `whatsthat-v0.1.0.zip`
+   - **Mozilla Firefox:** `whatsthat-firefox-v0.1.0.zip`
+2. **Chromium Install:**
+   - Extract `whatsthat-v0.1.0.zip` into a folder on your computer.
+   - Open `chrome://extensions` (or `edge://extensions` / `brave://extensions`).
+   - Turn on **Developer mode** and click **Load unpacked**, then select the extracted `extension` folder (containing `manifest.json`).
+3. **Firefox Install:**
+   - Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on...**, and select `manifest.json` inside `extension-firefox/` (or install the signed release from Mozilla Add-ons once published).
+   - If Firefox MV3 prompts for host access, allow WhatsThat to access page data on websites you browse.
 
 ---
 
 ## Key Features
 
 - **Real-Time Streaming:** Explanations stream token-by-token via Server-Sent Events (SSE) with clean Markdown formatting.
-- **Floating Dock & Direct Side Panel Access:** Toggle WhatsThat ON/OFF from the bottom-right dock or open the Side Panel chat anytime via the dedicated chat launcher button.
-- **Strict Privacy by Design:** Sends only the selected text plus ~1 nearby paragraph. Automatically disables on banking, webmail, password/credit-card fields, and internal browser pages (`chrome://`, `about:`).
-- **Grounded Citations & Honesty:** Prompted to cite exact supporting passages from the page and ask one clarifying question when context is insufficient rather than inventing facts.
+- **Cross-Browser Builds:** Includes `extension/` (Chromium MV3 `sidePanel` + `service_worker`) and `extension-firefox/` (Firefox MV3 `sidebar_action`, `background.scripts`, and `data_collection_permissions`), each with `16x16`, `48x48`, and `128x128` PNG brand icons.
+- **Floating Dock & Persistent Side Panel / Sidebar:** Toggle WhatsThat ON/OFF from the bottom-right dock or open the Side Panel / Firefox sidebar chat anytime. Follow-up chats automatically sync with your active tab's title, URL, and readable overview.
+- **Smart Context & Acronym Extraction:** Extracts nearby paragraphs on articles as well as `<div>`, `<span>`, and `<li>` blocks on Google Search / AI Overviews and modern SPAs, matching acronyms case-insensitively against expanded terms on the page.
+- **Typo-Tolerant Greetings & Small Talk:** Warm conversational replies for greetings and small talk (including typos like `"helllo"` or `"thankyou"`) with capability hints and page-specific example questions—never falsely triggering missing-context notices.
+- **Strict Privacy by Design:** Sends highlighted text or prompts only on request, and automatically disables itself on webmail, online banking/payment sites, password/credit-card fields, and internal browser pages (`chrome://`, `about:`).
+- **Grounded Citations & Honesty:** Cites supporting snippets from the page and asks one clarifying question when context is insufficient rather than inventing facts.
 - **Custom Depth, Language & Domain Modes:** Switch between **Beginner** (plain analogies) and **Professional** (technical depth), choose from 9 output languages, or enable **Financial & Regulatory** focus in Preferences.
-- **5-Bullet Page Summarizer:** Summarize the active webpage on demand from the Side Panel, or via the once-per-page 3-minute idle toast.
-- **Local Caching & Feedback Ratings:** Caches repeated queries locally in `chrome.storage.local` (up to 50 items) and supports thumbs up/down ratings.
-- **Security & Access Code Protection:** Untrusted webpage content is isolated in XML delimiters with anti-prompt-injection instructions, strict Pydantic validation, per-IP rate limiting, and optional `ACCESS_CODE` (`X-WhatsThat-Code`) protection for public deployments.
+- **5-Bullet Page Summarizer & Auto-Dismiss Idle Prompt:** Summarize the active page on demand from the panel, or via the once-per-page 3-minute idle prompt (which automatically hides 1.5 seconds after reading/scrolling/selection activity resumes).
+- **Local Caching, Ratings & Optional Access Code:** Caches up to 50 recent explanations locally, supports thumbs up/down feedback, and provides optional `ACCESS_CODE` (`X-WhatsThat-Code`) protection plus per-IP rate limiting.
 
 ---
 
@@ -26,26 +45,26 @@ WhatsThat sits on top of any webpage you visit. Highlight an unfamiliar term, ac
 ```
 +-------------------------------------------------------------+
 |                       ANY WEBPAGE                           |
-|  [User Highlights Text or Opens Side Panel]                 |
+|  [User Highlights Text or Opens Side Panel / Sidebar]       |
 |         |                                                   |
 |         v                                                   |
 |  [Content Script (Shadow DOM)]                              |
 |    - Floating Toggle + Chat Launcher & Popup UI             |
-|    - Privacy filter & Context extraction (~1 paragraph)     |
+|    - Privacy filter, Search/div fallback & Context extract  |
 +---------+---------------------------------------------------+
           | chrome.runtime.connect (port)
           v
 +-------------------------------------------------------------+
-|             BACKGROUND SERVICE WORKER (MV3)                 |
-|    - CORS Proxy between webpage and backend                 |
-|    - Attaches X-WhatsThat-Code header & manages Side Panel  |
+|      EXTENSION BACKGROUND (MV3 Service Worker / Script)     |
+|    - CORS Bridge between webpage and backend                |
+|    - Optional X-WhatsThat-Code header & Panel/Sidebar APIs  |
 |    - Reads/Writes chrome.storage.local                      |
 +---------+---------------------------------------------------+
           | POST /explain (SSE stream)
           v
 +-------------------------------------------------------------+
 |                 FASTAPI PYTHON BACKEND                      |
-|    - Access code check & sliding-window IP rate limiter     |
+|    - Optional access code check & per-IP rate limiter       |
 |    - Pydantic validation & input limits (<= 1,500 chars)    |
 |    - Grounded anti-injection prompt & Google GenAI SDK      |
 |    - SSE event streamer & /feedback ratings endpoint        |
@@ -71,13 +90,16 @@ WhatsThat includes an automated evaluation suite (`backend/eval/run_eval.py`) wi
 | **Factual Correctness** | **10 / 10 (100.0%)** | Verified accurate against expected domain facts |
 | **Hallucination Rate** | **0 / 10 (0.0%)** | Zero forbidden inventions or ungrounded claims detected |
 | **Clarification Accuracy** | **10 / 10 (100.0%)** | Accurately tested for missing-context clarification behavior |
-| **Unit & Security Test Pass Rate** | **16 / 16 (100.0%)** | All Pytest API, validation, rate-limit, and auth tests passing |
+| **Unit & Security Test Pass Rate** | **19 / 19 (100.0%)** | All Pytest API, validation, greeting, acronym, rate-limit, and auth tests passing |
 
 ---
 
-## Quick Local Setup
+## Local Development Setup
 
 ### 1. Backend Setup
+
+Python 3.11+ is required.
+
 ```bash
 cd backend
 python -m venv .venv
@@ -103,11 +125,10 @@ uvicorn app.main:app --reload
 ```
 Verify health check at `http://127.0.0.1:8000/health`.
 
-### 2. Extension Setup (Chromium Browsers)
-1. Open Chrome, Edge, or Brave and navigate to `chrome://extensions`.
-2. Turn on **Developer mode** in the top-right corner.
-3. Click **Load unpacked** and select the `extension` folder.
-4. Open any public webpage (e.g., Wikipedia) and highlight text or click the chat icon in the bottom-right dock.
+### 2. Extension Setup (Chromium or Firefox)
+- **Chromium (`extension/`):** Open `chrome://extensions`, turn on **Developer mode**, click **Load unpacked**, and select `extension/`.
+- **Firefox (`extension-firefox/`):** Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on...**, and select `extension-firefox/manifest.json`.
+- If running against your local backend instead of Vercel, update `BACKEND_BASE_URL` in `background/service-worker.js` and `host_permissions` in `manifest.json` (`http://127.0.0.1:8000/*`).
 
 ---
 
@@ -128,40 +149,42 @@ python eval/run_eval.py --limit 10
 ## Deployment Guide
 
 ### Deploying the Backend to Vercel (Free Hobby Plan)
-1. Link your GitHub repository to [vercel.com](https://vercel.com) (Root Directory `./`). The included `vercel.json` and root `requirements.txt` configure FastAPI automatically.
+1. Link your GitHub repository to [vercel.com](https://vercel.com) with Root Directory `backend` (or using the included `vercel.json` + root `requirements.txt` + `backend/main.py`).
 2. In Vercel Project Settings -> **Environment Variables**, add:
    - `GEMINI_API_KEY`: Your Google AI Studio API key.
-   - `AI_MODEL_NAME`: Your configured Gemini model name.
-   - `ACCESS_CODE`: A private passcode so only authorized testers/users can consume your backend quota.
-3. Deploy and confirm `https://<your-vercel-url>/health` returns `"status": "ok"` and `"access_code_required": true`.
-4. Point the extension to your live backend:
-   - Update `BACKEND_BASE_URL` in `extension/background/service-worker.js`.
-   - Add `"https://<your-vercel-domain>/*"` to `host_permissions` in `extension/manifest.json`.
-5. Users with your passcode enter it once in Side Panel -> **Preferences** -> **Access Code**.
+   - `AI_MODEL_NAME`: Your configured Gemini model name (e.g., `gemini-3.8-flash`).
+   - `ACCESS_CODE` *(optional)*: Set a passcode to restrict access to invited testers only, or leave unset for open public access protected by the per-IP rate limiter.
+3. Deploy and confirm `https://<your-vercel-url>/health` returns `"status": "ok"`.
+4. Point the extension builds to your backend URL if using your own deployment:
+   - Update `BACKEND_BASE_URL` in `extension/background/service-worker.js` and `extension-firefox/background/service-worker.js`.
+   - Update `host_permissions` in `extension/manifest.json` and `extension-firefox/manifest.json`.
+5. If `ACCESS_CODE` is enabled, users enter it once in Side Panel / Sidebar -> **Preferences** -> **Access Code**.
 
-*(Fallback: Render.com free web service is supported with Root Directory `backend` and start command `uvicorn app.main:app --host 0.0.0.0 --port $PORT` if serverless streaming buffers or times out on Vercel.)*
+*(Fallback: Render.com free web service is supported with Root Directory `backend` and start command `uvicorn app.main:app --host 0.0.0.0 --port $PORT`.)*
 
 ---
 
 ## Publishing the Extension
 
-### 1. Distribute via GitHub Releases (Free)
-- Package the `extension/` folder as a zip archive (e.g., `whatsthat-v0.1.0.zip`).
-- Attach it to a GitHub Release so users can extract it and load it via **Load unpacked** in Chromium browsers.
+### 1. GitHub Releases (Free)
+- Package `extension/` into `whatsthat-v0.1.0.zip` (Chromium) and `extension-firefox/` contents (with `manifest.json` at zip root) into `whatsthat-firefox-v0.1.0.zip`.
+- Attach both archives to a GitHub Release.
 
-### 2. Firefox Add-ons (Free, Adaptation Required)
-- Firefox Add-ons (`addons.mozilla.org`) is free to publish, but the current Manifest V3 build relies on Chrome's `sidePanel` API (`chrome.sidePanel`). Supporting Firefox requires adapting the manifest and panel logic to Firefox's `sidebar_action` API.
+### 2. Firefox Add-ons — AMO (Free)
+- `extension-firefox/` targets Firefox Desktop (`140.0+`) using `sidebar_action`, `background.scripts`, AMO-safe DOM APIs (`document.createElementNS` / `replaceChildren`), and `data_collection_permissions`.
+- Submit `whatsthat-firefox-v0.1.0.zip` on `addons.mozilla.org/developers/` for free public listing or an Unlisted signed `.xpi`.
 
-### 3. Chrome Web Store (Optional)
-- Google charges a **one-time $5 developer registration fee** to publish on the Chrome Web Store via the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devpanel).
+### 3. Microsoft Edge Add-ons (Free) & Chrome Web Store (Optional)
+- **Microsoft Edge Add-ons:** Free (`$0`) submission using `extension/` unchanged (`whatsthat-v0.1.0.zip`).
+- **Chrome Web Store:** Requires a one-time `$5` developer registration fee via the [Chrome Web Store Developer Dashboard](https://chrome.google.com/webstore/devpanel).
 
 ---
 
 ## Known Limitations
 
 - **Free-Tier Usage Quota:** Rate limiting defaults to 15 requests per 60 seconds per IP, with a maximum selection length of 1,500 characters. In-memory rate limits reset on serverless cold starts.
-- **Canvas-Rendered Pages & PDFs:** Standard DOM text selection does not work inside canvas-based editors (such as Google Docs canvas mode) or embedded PDF viewer plugins.
-- **Browser Compatibility:** Currently targets Chromium-based browsers (Chrome, Edge, Brave, Opera, Vivaldi) due to the `sidePanel` API.
+- **Canvas-Rendered Pages & Embedded PDFs:** Standard DOM text selection does not work inside canvas-based editors (such as Google Docs canvas mode) or native PDF plugin viewers.
+- **Firefox Desktop Scope:** The Firefox build uses `sidebar_action` and targets Firefox Desktop (`140.0+`), not Firefox for Android.
 - **Language Coverage:** Supports 9 output languages in Preferences, while automated benchmark testing focuses on English source passages.
 
 ---

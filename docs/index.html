@@ -273,7 +273,7 @@
             <div class="feature-icon">💤</div>
             <h3 class="feature-title">Idle Page Summarizer</h3>
             <p class="feature-desc">
-              Idle on a long article for 3 minutes? A friendly, non-intrusive toast offers a 3–5 bullet summary so you never lose your place.
+              Idle on a long article for 3 minutes? A gentle, non-intrusive toast offers a 5-bullet summary—and auto-dismisses as soon as you resume reading or scrolling.
             </p>
           </div>
         </div>
@@ -281,15 +281,19 @@
 
       <section id="install" class="features" style="text-align: center;">
         <h2 style="font-size: 2rem; margin-bottom: 12px; color: var(--primary);">Get Started in 60 Seconds</h2>
-        <p style="color: var(--text-muted); margin-bottom: 30px;">Works on Chromium-based browsers (Chrome, Edge, Brave, Opera, Vivaldi).</p>
+        <p style="color: var(--text-muted); margin-bottom: 30px;">Works on Chromium browsers (Chrome, Edge, Brave, Opera, Vivaldi) and Mozilla Firefox Desktop.</p>
 
-        <div style="max-width: 600px; margin: 0 auto; text-align: left; background: #ffffff; border: 1px solid var(--border); padding: 24px; border-radius: 12px;">
+        <div style="max-width: 640px; margin: 0 auto; text-align: left; background: #ffffff; border: 1px solid var(--border); padding: 24px; border-radius: 12px;">
+          <p style="margin-top: 0; font-weight: 700; color: var(--primary);">Chrome, Edge, Brave, Opera &amp; Vivaldi:</p>
+          <ol style="padding-left: 20px; line-height: 1.8; margin: 0 0 18px;">
+            <li>Download <strong>whatsthat-v0.1.0.zip</strong> from <a href="https://github.com/uswaati01-stack/whatsthat/releases" style="color: var(--accent);">GitHub Releases</a> and extract it.</li>
+            <li>Open <code>chrome://extensions</code> and turn on <strong>Developer mode</strong>.</li>
+            <li>Click <strong>Load unpacked</strong> and select the extracted <code>extension</code> folder (containing <code>manifest.json</code>).</li>
+          </ol>
+          <p style="margin-top: 0; font-weight: 700; color: var(--primary);">Mozilla Firefox:</p>
           <ol style="padding-left: 20px; line-height: 1.8; margin: 0;">
-            <li>Download the latest <strong>whatsthat-v0.1.0.zip</strong> from GitHub Releases.</li>
-            <li>Extract the zip archive into a folder on your computer.</li>
-            <li>In your browser, navigate to <code>chrome://extensions</code>.</li>
-            <li>Turn on <strong>Developer mode</strong> in the top-right corner.</li>
-            <li>Click <strong>Load unpacked</strong> and select the extracted folder containing <code>manifest.json</code>.</li>
+            <li>Install from <strong>Firefox Add-ons</strong> (once published), or download <strong>whatsthat-firefox-v0.1.0.zip</strong> from GitHub Releases.</li>
+            <li>To load manually: open <code>about:debugging#/runtime/this-firefox</code> -> click <strong>Load Temporary Add-on...</strong> -> select <code>manifest.json</code> inside <code>extension-firefox</code>.</li>
           </ol>
         </div>
       </section>
