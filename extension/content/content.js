@@ -3,7 +3,7 @@
 // persistent conversation history, local explanation caching, ratings, preferences, and idle toast.
 
 (() => {
-  if (window.__whatsThatLoaded) {
+  if (window.top !== window.self || window.__whatsThatLoaded) {
     return;
   }
   window.__whatsThatLoaded = true;
@@ -13,6 +13,10 @@
   const STORAGE_CACHE_KEY = "whatsThatCache";
   const STORAGE_FEEDBACK_KEY = "whatsThatFeedback";
   const STORAGE_PREFS_KEY = "whatsThatPrefs";
+  const STORAGE_DOCK_POS_KEY = "whatsThatDockPos";
+
+  const DOCK_VIEWPORT_MARGIN_PX = 8;
+  const DOCK_DRAG_THRESHOLD_PX = 5;
 
   const DEFAULT_PREFS = {
     depth: "beginner",
@@ -247,6 +251,14 @@
       gap: 6px;
       z-index: 2147483647;
       user-select: none;
+      touch-action: none;
+      cursor: grab;
+    }
+
+    .wt-dock.is-dragging,
+    .wt-dock.is-dragging * {
+      cursor: grabbing !important;
+      transition: none !important;
     }
 
     .wt-dock-pill {
@@ -258,6 +270,7 @@
       background: #ffffff;
       border: 1px solid #cbd5e1;
       box-shadow: 0 6px 20px rgba(15, 23, 42, 0.14);
+      touch-action: none;
       transition: transform 0.12s ease, box-shadow 0.15s ease;
     }
 
@@ -277,7 +290,8 @@
       font-size: 12.5px;
       font-weight: 600;
       line-height: 1;
-      cursor: pointer;
+      touch-action: none;
+      cursor: grab;
       transition: background-color 0.15s ease, color 0.15s ease;
     }
 
@@ -316,6 +330,7 @@
       border: none;
       background: transparent;
       color: #475569;
+      touch-action: none;
       cursor: pointer;
       transition: background-color 0.15s ease, color 0.15s ease;
     }
@@ -1281,14 +1296,184 @@
     }
   }, 10000);
 
-  // --- 6. Event Listeners ---
+  // --- 6. Dock Dragging & Viewport Clamping ---
 
-  chrome.storage.local.get([STORAGE_KEY, STORAGE_PREFS_KEY], (result) => {
+  let savedDockPos = null;
+  let isDockDragging = false;
+  let lastDockDragEndTime = 0;
+
+  function getViewportBounds() {
+    const docEl = document.documentElement;
+    const vw = docEl && docEl.clientWidth > 0 ? docEl.clientWidth : window.innerWidth;
+    const vh = docEl && docEl.clientHeight > 0 ? docEl.clientHeight : window.innerHeight;
+    return { vw, vh };
+  }
+
+  function clampDockPosition(left, top) {
+    const { vw, vh } = getViewportBounds();
+    const rect = dock.getBoundingClientRect();
+    const width = rect.width || dock.offsetWidth || 160;
+    const height = rect.height || dock.offsetHeight || 40;
+    const maxLeft = Math.max(DOCK_VIEWPORT_MARGIN_PX, vw - width - DOCK_VIEWPORT_MARGIN_PX);
+    const maxTop = Math.max(DOCK_VIEWPORT_MARGIN_PX, vh - height - DOCK_VIEWPORT_MARGIN_PX);
+    return {
+      left: Math.min(Math.max(DOCK_VIEWPORT_MARGIN_PX, Math.round(left)), Math.round(maxLeft)),
+      top: Math.min(Math.max(DOCK_VIEWPORT_MARGIN_PX, Math.round(top)), Math.round(maxTop)),
+    };
+  }
+
+  function applyDockPosition(left, top) {
+    const clamped = clampDockPosition(left, top);
+    dock.style.left = `${clamped.left}px`;
+    dock.style.top = `${clamped.top}px`;
+    dock.style.right = "auto";
+    dock.style.bottom = "auto";
+    return clamped;
+  }
+
+  function syncDockToViewport() {
+    if (savedDockPos && Number.isFinite(savedDockPos.left) && Number.isFinite(savedDockPos.top)) {
+      applyDockPosition(savedDockPos.left, savedDockPos.top);
+      return;
+    }
+    const { vw, vh } = getViewportBounds();
+    const rect = dock.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      if (
+        rect.left < DOCK_VIEWPORT_MARGIN_PX ||
+        rect.top < DOCK_VIEWPORT_MARGIN_PX ||
+        rect.right > vw - DOCK_VIEWPORT_MARGIN_PX ||
+        rect.bottom > vh - DOCK_VIEWPORT_MARGIN_PX
+      ) {
+        applyDockPosition(rect.left, rect.top);
+      }
+    }
+  }
+
+  (() => {
+    let activePointerId = null;
+    let startClientX = 0;
+    let startClientY = 0;
+    let startDockLeft = 0;
+    let startDockTop = 0;
+    let hasDragged = false;
+    let suppressNextClick = false;
+    let latestClamped = null;
+
+    // Preserve any existing text selection on the page when grabbing or clicking the dock.
+    dock.addEventListener("mousedown", (event) => {
+      event.preventDefault();
+    });
+
+    dock.addEventListener("pointerdown", (event) => {
+      if (!event.isPrimary) return;
+      if (event.pointerType === "mouse" && event.button !== 0) return;
+
+      const rect = dock.getBoundingClientRect();
+      activePointerId = event.pointerId;
+      startClientX = event.clientX;
+      startClientY = event.clientY;
+      startDockLeft = rect.left;
+      startDockTop = rect.top;
+      hasDragged = false;
+      latestClamped = null;
+    });
+
+    window.addEventListener("pointermove", (event) => {
+      if (activePointerId === null || event.pointerId !== activePointerId) {
+        return;
+      }
+
+      const dx = event.clientX - startClientX;
+      const dy = event.clientY - startClientY;
+
+      if (!hasDragged) {
+        if (Math.hypot(dx, dy) <= DOCK_DRAG_THRESHOLD_PX) {
+          return;
+        }
+        hasDragged = true;
+        isDockDragging = true;
+        suppressNextClick = true;
+        dock.classList.add("is-dragging");
+        try {
+          dock.setPointerCapture(activePointerId);
+        } catch {
+          // Ignore if pointer capture is unavailable.
+        }
+      }
+
+      latestClamped = applyDockPosition(startDockLeft + dx, startDockTop + dy);
+    });
+
+    function finishPointerDrag(event) {
+      if (activePointerId === null || event.pointerId !== activePointerId) {
+        return;
+      }
+      const finishedPointerId = activePointerId;
+      activePointerId = null;
+
+      if (hasDragged) {
+        isDockDragging = false;
+        lastDockDragEndTime = Date.now();
+        dock.classList.remove("is-dragging");
+        try {
+          if (dock.hasPointerCapture && dock.hasPointerCapture(finishedPointerId)) {
+            dock.releasePointerCapture(finishedPointerId);
+          }
+        } catch {}
+
+        if (latestClamped) {
+          savedDockPos = latestClamped;
+          chrome.storage.local.set({ [STORAGE_DOCK_POS_KEY]: savedDockPos });
+        }
+
+        setTimeout(() => {
+          suppressNextClick = false;
+        }, 50);
+      }
+      hasDragged = false;
+      latestClamped = null;
+    }
+
+    window.addEventListener("pointerup", finishPointerDrag);
+    window.addEventListener("pointercancel", finishPointerDrag);
+    dock.addEventListener("lostpointercapture", () => {
+      if (activePointerId !== null) {
+        finishPointerDrag({ pointerId: activePointerId });
+      }
+    });
+
+    dock.addEventListener(
+      "click",
+      (event) => {
+        if (suppressNextClick) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          suppressNextClick = false;
+        }
+      },
+      true
+    );
+  })();
+
+  window.addEventListener("resize", syncDockToViewport, { passive: true });
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener("resize", syncDockToViewport, { passive: true });
+  }
+
+  // --- 7. Event Listeners ---
+
+  chrome.storage.local.get([STORAGE_KEY, STORAGE_PREFS_KEY, STORAGE_DOCK_POS_KEY], (result) => {
     const saved = typeof result[STORAGE_KEY] === "boolean" ? result[STORAGE_KEY] : true;
     renderToggleState(saved);
     if (result[STORAGE_PREFS_KEY]) {
       prefs = { ...DEFAULT_PREFS, ...result[STORAGE_PREFS_KEY] };
     }
+    const pos = result[STORAGE_DOCK_POS_KEY];
+    if (pos && typeof pos.left === "number" && typeof pos.top === "number") {
+      savedDockPos = pos;
+    }
+    syncDockToViewport();
   });
 
   chrome.storage.onChanged.addListener((changes, areaName) => {
@@ -1298,6 +1483,13 @@
     }
     if (changes[STORAGE_PREFS_KEY]) {
       prefs = { ...DEFAULT_PREFS, ...(changes[STORAGE_PREFS_KEY].newValue || {}) };
+    }
+    if (changes[STORAGE_DOCK_POS_KEY] && !isDockDragging) {
+      const nextPos = changes[STORAGE_DOCK_POS_KEY].newValue;
+      if (nextPos && typeof nextPos.left === "number" && typeof nextPos.top === "number") {
+        savedDockPos = nextPos;
+        applyDockPosition(nextPos.left, nextPos.top);
+      }
     }
   });
 
@@ -1364,6 +1556,9 @@
   });
 
   document.addEventListener("mouseup", (event) => {
+    if (isDockDragging || Date.now() - lastDockDragEndTime < 150) {
+      return;
+    }
     if (event.composedPath().includes(host)) {
       return;
     }
