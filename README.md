@@ -1,6 +1,6 @@
 # WhatsThat
 
-[![WhatsThat CI](https://github.com/uswaati01-stack/whatsthat/actions/workflows/ci.yml/badge.svg)](https://github.com/uswaati01-stack/whatsthat/actions/workflows/ci.yml)
+[![WhatsThat CI](https://github.com/SwatiUpadhyay/WhatsThat/actions/workflows/ci.yml/badge.svg)](https://github.com/SwatiUpadhyay/WhatsThat/actions/workflows/ci.yml)
 
 > **A free, privacy-first, page-aware browser extension that explains words, acronyms, and passages in context.**
 
@@ -12,15 +12,15 @@ WhatsThat sits cleanly on top of any webpage you visit across **Chromium browser
 
 No Python, terminal setup, or API key is required to try the packaged extension (connected to the live Vercel backend at `https://whatsthat-kappa.vercel.app`):
 
-1. Go to [GitHub Releases](https://github.com/uswaati01-stack/whatsthat/releases) and download the latest package for your browser:
+1. Go to [GitHub Releases](https://github.com/SwatiUpadhyay/WhatsThat/releases) and download the latest package for your browser:
    - **Chrome / Edge / Brave / Opera / Vivaldi:** `whatsthat-v0.1.0.zip`
-   - **Mozilla Firefox:** `whatsthat-firefox-v0.1.0.zip`
+   - **Mozilla Firefox:** Install from [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/whatsthat/) or download `whatsthat-firefox-v0.1.1.zip`
 2. **Chromium Install:**
    - Extract `whatsthat-v0.1.0.zip` into a folder on your computer.
    - Open `chrome://extensions` (or `edge://extensions` / `brave://extensions`).
    - Turn on **Developer mode** and click **Load unpacked**, then select the extracted `extension` folder (containing `manifest.json`).
 3. **Firefox Install:**
-   - Open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on...**, and select `manifest.json` inside `extension-firefox/` (or install the signed release from Mozilla Add-ons once published).
+   - Install directly from [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/whatsthat/), or open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on...**, and select `manifest.json` inside `extension-firefox/`.
    - If Firefox MV3 prompts for host access, allow WhatsThat to access page data on websites you browse.
 
 ---
@@ -167,12 +167,12 @@ python eval/run_eval.py --limit 10
 ## Publishing the Extension
 
 ### 1. GitHub Releases (Free)
-- Package `extension/` into `whatsthat-v0.1.0.zip` (Chromium) and `extension-firefox/` contents (with `manifest.json` at zip root) into `whatsthat-firefox-v0.1.0.zip`.
+- Package `extension/` into `whatsthat-v0.1.0.zip` (Chromium) and `extension-firefox/` contents (with `manifest.json` at zip root) into `whatsthat-firefox-v0.1.1.zip`.
 - Attach both archives to a GitHub Release.
 
 ### 2. Firefox Add-ons — AMO (Free)
 - `extension-firefox/` targets Firefox Desktop (`140.0+`) using `sidebar_action`, `background.scripts`, AMO-safe DOM APIs (`document.createElementNS` / `replaceChildren`), and `data_collection_permissions`.
-- Submit `whatsthat-firefox-v0.1.0.zip` on `addons.mozilla.org/developers/` for free public listing or an Unlisted signed `.xpi`.
+- Submit `whatsthat-firefox-v0.1.1.zip` on `addons.mozilla.org/developers/` for free public listing or an Unlisted signed `.xpi`.
 
 ### 3. Microsoft Edge Add-ons (Free) & Chrome Web Store (Optional)
 - **Microsoft Edge Add-ons:** Free (`$0`) submission using `extension/` unchanged (`whatsthat-v0.1.0.zip`).
