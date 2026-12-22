@@ -417,7 +417,7 @@ def test_gemini_quota_error_returns_clean_503_without_leaking_secrets(monkeypatc
     import app.ai_client as ai_client_module
     from google.genai import errors as genai_errors
 
-    secret_token = "AIzaSyFakeSecretValueNeverLeak999"
+    secret_token = "wt-dummy-quota-debug-token-never-leak-999"
 
     class _QuotaModels:
         def generate_content(self, **kwargs):
@@ -524,8 +524,8 @@ def test_byok_uses_header_key_instead_of_server_key_and_never_leaks(monkeypatch,
     import app.ai_client as ai_client_module
     from app.config import Settings
 
-    server_secret = "AIzaServerSecretKeyShouldNotBeUsed12345"
-    user_secret = "AIzaUserProvidedKeyOnlyForThisReq98765"
+    server_secret = "wt-dummy-server-key-never-leak-1234567"
+    user_secret = "wt-dummy-user-key-only-for-this-req-9876"
     captured_keys = []
 
     monkeypatch.setattr(ai_client_module, "settings", Settings(gemini_api_key=server_secret))
@@ -628,7 +628,7 @@ def test_byok_rejected_key_does_not_fallback_to_server_and_user_quota_distinguis
     import app.ai_client as ai_client_module
     from google.genai import errors as genai_errors
 
-    user_secret = "AIzaBadOrLimitedUserKey99999999999"
+    user_secret = "wt-dummy-rejected-user-key-99999999999"
     call_keys = []
 
     def _fake_rejected_client(api_key=None):
@@ -709,7 +709,7 @@ def test_byok_bypasses_daily_cap_but_enforces_ip_rate_limit(monkeypatch):
     import app.ai_client as ai_client_module
     import app.main as main_module
 
-    user_secret = "AIzaValidByokTestKey1234567890123"
+    user_secret = "wt-dummy-valid-byok-test-key-1234567890"
 
     class _FakeResponse:
         text = 'Ribulose is a sugar.\nSource: "Ribulose"'
