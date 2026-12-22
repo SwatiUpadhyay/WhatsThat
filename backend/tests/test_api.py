@@ -15,16 +15,17 @@ from app.ai_client import (
     extract_supporting_quote,
 )
 from app.config import settings
-from app.main import app, feedback_records, rate_limiter
-from app.rate_limit import InMemoryRateLimiter
+from app.main import app, daily_quota_limiter, feedback_records, rate_limiter
+from app.rate_limit import DAILY_QUOTA_MESSAGE, DailyQuotaLimiter, InMemoryRateLimiter
 
 client = TestClient(app)
 
 
 @pytest.fixture(autouse=True)
 def _reset_state():
-    """Reset rate limiter and feedback records before each test."""
+    """Reset rate limiter, daily quota counter, and feedback records before each test."""
     rate_limiter.reset()
+    daily_quota_limiter.reset()
     feedback_records.clear()
 
 
@@ -406,3 +407,417 @@ def test_acronym_prompt_rule_and_short_acronym_not_treated_as_greeting():
     assert classify_small_talk_opener("api") is None
     assert "acronym" in WHATS_THAT_SYSTEM_PROMPT.lower()
     assert "case-insensitively" in WHATS_THAT_SYSTEM_PROMPT.lower()
+
+
+# --- 7. Shared Free-Tier Quota & Daily Cap Tests ---
+
+
+def test_gemini_quota_error_returns_clean_503_without_leaking_secrets(monkeypatch):
+    """Verify upstream Gemini quota errors map to clean HTTP 503 for stream and non-stream."""
+    import app.ai_client as ai_client_module
+    from google.genai import errors as genai_errors
+
+    secret_token = "AIzaSyFakeSecretValueNeverLeak999"
+
+    class _QuotaModels:
+        def generate_content(self, **kwargs):
+            raise genai_errors.APIError(
+                429,
+                {
+                    "error": {
+                        "code": 429,
+                        "message": f"RESOURCE_EXHAUSTED raw quota debug token={secret_token}",
+                        "status": "RESOURCE_EXHAUSTED",
+                    }
+                },
+                None,
+            )
+
+        def generate_content_stream(self, **kwargs):
+            raise genai_errors.APIError(
+                429,
+                {
+                    "error": {
+                        "code": 429,
+                        "message": f"RESOURCE_EXHAUSTED stream debug token={secret_token}",
+                        "status": "RESOURCE_EXHAUSTED",
+                    }
+                },
+                None,
+            )
+
+    class _FakeClient:
+        models = _QuotaModels()
+
+    monkeypatch.setattr(ai_client_module, "get_genai_client", lambda api_key=None: _FakeClient())
+
+    for stream_flag in (False, True):
+        res = client.post(
+            "/explain",
+            json={
+                "selected_text": "photosynthesis",
+                "surrounding_text": "Plants use photosynthesis to convert sunlight into chemical energy.",
+                "stream": stream_flag,
+            },
+        )
+        assert res.status_code == 503
+        data = res.json()
+        assert data["detail"] == DAILY_QUOTA_MESSAGE
+        assert secret_token not in res.text
+        assert "RESOURCE_EXHAUSTED" not in res.text
+        assert "Traceback" not in res.text
+
+
+def test_daily_request_cap_blocks_after_limit_without_calling_gemini(monkeypatch):
+    """Verify DAILY_REQUEST_CAP stops calls cleanly once the UTC daily budget is exhausted."""
+    import app.ai_client as ai_client_module
+    import app.main as main_module
+
+    call_count = 0
+
+    class _FakeResponse:
+        text = 'Ribulose is a sugar used in photosynthesis.\nSource: "used in photosynthesis"'
+
+    class _CountingModels:
+        def generate_content(self, **kwargs):
+            nonlocal call_count
+            call_count += 1
+            return _FakeResponse()
+
+    class _FakeClient:
+        models = _CountingModels()
+
+    monkeypatch.setattr(ai_client_module, "get_genai_client", lambda api_key=None: _FakeClient())
+    cap_limiter = DailyQuotaLimiter(max_requests_per_day=2)
+    monkeypatch.setattr(main_module, "daily_quota_limiter", cap_limiter)
+
+    payload = {
+        "selected_text": "ribulose",
+        "surrounding_text": "Ribulose is used in photosynthesis.",
+        "stream": False,
+    }
+    first = client.post("/explain", json=payload)
+    second = client.post("/explain", json=payload)
+    third = client.post("/explain", json=payload)
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert call_count == 2
+
+    assert third.status_code == 503
+    assert third.json()["detail"] == DAILY_QUOTA_MESSAGE
+    assert "Traceback" not in third.text
+    assert call_count == 2
+
+    # Stream mode also respects the exhausted cap immediately with HTTP 503.
+    fourth = client.post("/explain", json={**payload, "stream": True})
+    assert fourth.status_code == 503
+    assert fourth.json()["detail"] == DAILY_QUOTA_MESSAGE
+    assert call_count == 2
+
+
+# --- 8. Bring Your Own Gemini Key (BYOK) Tests ---
+
+
+def test_byok_uses_header_key_instead_of_server_key_and_never_leaks(monkeypatch, caplog, capsys):
+    """Verify X-User-Gemini-Key passes the user key to Gemini and never leaks anywhere."""
+    import app.ai_client as ai_client_module
+    from app.config import Settings
+
+    server_secret = "AIzaServerSecretKeyShouldNotBeUsed12345"
+    user_secret = "AIzaUserProvidedKeyOnlyForThisReq98765"
+    captured_keys = []
+
+    monkeypatch.setattr(ai_client_module, "settings", Settings(gemini_api_key=server_secret))
+
+    class _FakeResponse:
+        text = 'Ribulose helps plants fix carbon.\nSource: "fix carbon"'
+
+    class _FakeModels:
+        def generate_content(self, **kwargs):
+            return _FakeResponse()
+
+    class _FakeClient:
+        models = _FakeModels()
+
+    def _fake_client(api_key=None):
+        effective = api_key if api_key is not None else ai_client_module.settings.gemini_api_key
+        captured_keys.append(effective)
+        return _FakeClient()
+
+    monkeypatch.setattr(ai_client_module, "get_genai_client", _fake_client)
+
+    with caplog.at_level("DEBUG"):
+        res = client.post(
+            "/explain",
+            headers={"X-User-Gemini-Key": user_secret},
+            json={
+                "selected_text": "ribulose",
+                "surrounding_text": "Plants fix carbon into ribulose.",
+                "stream": False,
+            },
+        )
+
+    assert res.status_code == 200
+    assert captured_keys == [user_secret]
+    assert server_secret not in captured_keys
+
+    # Confirm missing header falls back to server key.
+    res_server = client.post(
+        "/explain",
+        json={
+            "selected_text": "ribulose",
+            "surrounding_text": "Plants fix carbon into ribulose.",
+            "stream": False,
+        },
+    )
+    assert res_server.status_code == 200
+    assert captured_keys[-1] == server_secret
+
+    # Confirm neither key ever appears in responses, logs, stdout/stderr, or /health.
+    health_res = client.get("/health")
+    assert health_res.status_code == 200
+    assert "X-User-Gemini-Key" not in health_res.text
+    assert "gemini_api_key" not in health_res.text.lower()
+    assert list(health_res.json().keys()) == [
+        "status",
+        "app",
+        "version",
+        "model",
+        "api_key_configured",
+        "access_code_required",
+    ]
+
+    captured_io = capsys.readouterr()
+    for haystack in (res.text, res_server.text, health_res.text, caplog.text, captured_io.out, captured_io.err):
+        assert user_secret not in haystack
+        assert server_secret not in haystack
+
+
+def test_byok_invalid_key_characters_rejected_400_without_echo(monkeypatch):
+    """Verify malformed X-User-Gemini-Key values return 400 and are never echoed or passed to Gemini."""
+    import app.ai_client as ai_client_module
+
+    called = False
+
+    def _should_not_run(*args, **kwargs):
+        nonlocal called
+        called = True
+        raise AssertionError("Gemini client must not be called for invalid key format")
+
+    monkeypatch.setattr(ai_client_module, "get_genai_client", _should_not_run)
+
+    for bad_key in ("short", "bad key with spaces 12345", "bad$key!chars#1234567890", "a" * 250):
+        res = client.post(
+            "/explain",
+            headers={"X-User-Gemini-Key": bad_key},
+            json={
+                "selected_text": "ribulose",
+                "surrounding_text": "Plants fix carbon into ribulose.",
+                "stream": False,
+            },
+        )
+        assert res.status_code == 400
+        assert "Invalid Gemini API key format" in res.json()["detail"]
+        assert bad_key not in res.text
+        assert called is False
+
+
+def test_byok_rejected_key_does_not_fallback_to_server_and_user_quota_distinguished(monkeypatch, caplog):
+    """Verify rejected user key fails cleanly without server fallback and user quota says it is own key."""
+    import app.ai_client as ai_client_module
+    from google.genai import errors as genai_errors
+
+    user_secret = "AIzaBadOrLimitedUserKey99999999999"
+    call_keys = []
+
+    def _fake_rejected_client(api_key=None):
+        call_keys.append(api_key)
+
+        class _RejectedModels:
+            def generate_content(self, **kwargs):
+                raise genai_errors.APIError(
+                    403,
+                    {"error": {"code": 403, "message": f"API_KEY_INVALID for {user_secret}"}},
+                    None,
+                )
+
+            def generate_content_stream(self, **kwargs):
+                raise genai_errors.APIError(
+                    403,
+                    {"error": {"code": 403, "message": f"API_KEY_INVALID for {user_secret}"}},
+                    None,
+                )
+
+        class _C:
+            models = _RejectedModels()
+
+        return _C()
+
+    monkeypatch.setattr(ai_client_module, "get_genai_client", _fake_rejected_client)
+
+    with caplog.at_level("DEBUG"):
+        for stream_flag in (False, True):
+            res = client.post(
+                "/explain",
+                headers={"X-User-Gemini-Key": user_secret},
+                json={
+                    "selected_text": "ribulose",
+                    "surrounding_text": "Plants fix carbon into ribulose.",
+                    "stream": stream_flag,
+                },
+            )
+            assert res.status_code == 401
+            assert res.json()["detail"] == "Your Gemini key was rejected. Check it in Preferences."
+            assert user_secret not in res.text
+
+    # Confirm Gemini client was called only with the user key (never fell back to None/server key).
+    assert call_keys == [user_secret, user_secret]
+    assert user_secret not in caplog.text
+
+    def _fake_quota_client(api_key=None):
+        class _QuotaModels:
+            def generate_content(self, **kwargs):
+                raise genai_errors.APIError(
+                    429,
+                    {"error": {"code": 429, "message": f"RESOURCE_EXHAUSTED {user_secret}"}},
+                    None,
+                )
+
+        class _C:
+            models = _QuotaModels()
+
+        return _C()
+
+    monkeypatch.setattr(ai_client_module, "get_genai_client", _fake_quota_client)
+    quota_res = client.post(
+        "/explain",
+        headers={"X-User-Gemini-Key": user_secret},
+        json={
+            "selected_text": "ribulose",
+            "surrounding_text": "Plants fix carbon into ribulose.",
+            "stream": False,
+        },
+    )
+    assert quota_res.status_code == 503
+    assert "your own gemini api key" in quota_res.json()["detail"].lower()
+    assert user_secret not in quota_res.text
+
+
+def test_byok_bypasses_daily_cap_but_enforces_ip_rate_limit(monkeypatch):
+    """Verify user-key requests ignore DAILY_REQUEST_CAP yet still respect per-IP rate limiting."""
+    import app.ai_client as ai_client_module
+    import app.main as main_module
+
+    user_secret = "AIzaValidByokTestKey1234567890123"
+
+    class _FakeResponse:
+        text = 'Ribulose is a sugar.\nSource: "Ribulose"'
+
+    class _FakeModels:
+        def generate_content(self, **kwargs):
+            return _FakeResponse()
+
+    class _FakeClient:
+        models = _FakeModels()
+
+    monkeypatch.setattr(ai_client_module, "get_genai_client", lambda api_key=None: _FakeClient())
+    monkeypatch.setattr(main_module, "daily_quota_limiter", DailyQuotaLimiter(max_requests_per_day=0))
+    test_ip_limiter = InMemoryRateLimiter(max_requests=2, window_seconds=60)
+    monkeypatch.setattr(main_module, "rate_limiter", test_ip_limiter)
+
+    payload = {
+        "selected_text": "ribulose",
+        "surrounding_text": "Ribulose is used in photosynthesis.",
+        "stream": False,
+    }
+    headers = {"X-User-Gemini-Key": user_secret}
+
+    # Server key is blocked immediately because DAILY_REQUEST_CAP is 0, while BYOK succeeds.
+    server_blocked = client.post(
+        "/explain",
+        headers={"X-Forwarded-For": "10.0.0.1"},
+        json=payload,
+    )
+    assert server_blocked.status_code == 503
+
+    r1 = client.post(
+        "/explain",
+        headers={"X-User-Gemini-Key": user_secret, "X-Forwarded-For": "10.0.0.5"},
+        json=payload,
+    )
+    r2 = client.post(
+        "/explain",
+        headers={"X-User-Gemini-Key": user_secret, "X-Forwarded-For": "10.0.0.5"},
+        json=payload,
+    )
+    assert r1.status_code == 200
+    assert r2.status_code == 200
+
+    # 3rd BYOK call from the same IP hits the per-IP rate limiter (HTTP 429).
+    r_ip_limited = client.post(
+        "/explain",
+        headers={"X-User-Gemini-Key": user_secret, "X-Forwarded-For": "10.0.0.5"},
+        json=payload,
+    )
+    assert r_ip_limited.status_code == 429
+
+
+def test_get_client_ip_prefers_trusted_edge_headers():
+    """Verify x-vercel-forwarded-for and x-real-ip override client-forged X-Forwarded-For."""
+    from starlette.requests import Request
+    from app.rate_limit import get_client_ip
+
+    scope_vercel = {
+        "type": "http",
+        "headers": [
+            (b"x-forwarded-for", b"9.9.9.9"),
+            (b"x-real-ip", b"8.8.8.8"),
+            (b"x-vercel-forwarded-for", b"203.0.113.10, 10.0.0.1"),
+        ],
+    }
+    assert get_client_ip(Request(scope_vercel)) == "203.0.113.10"
+
+    scope_real = {
+        "type": "http",
+        "headers": [
+            (b"x-forwarded-for", b"9.9.9.9"),
+            (b"x-real-ip", b"198.51.100.7"),
+        ],
+    }
+    assert get_client_ip(Request(scope_real)) == "198.51.100.7"
+    assert "Preferences" in DAILY_QUOTA_MESSAGE
+
+
+def test_cors_allows_extension_origins_only():
+    """Verify CORS allows Chrome/Firefox extension origins and denies arbitrary web origins."""
+    allowed_chrome = client.options(
+        "/explain",
+        headers={
+            "Origin": "chrome-extension://abcdefghijklmnopabcdefghijklmnop",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    assert allowed_chrome.headers.get("access-control-allow-origin") == (
+        "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
+    )
+
+    allowed_firefox = client.options(
+        "/explain",
+        headers={
+            "Origin": "moz-extension://12345678-1234-1234-1234-1234567890ab",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    assert allowed_firefox.headers.get("access-control-allow-origin") == (
+        "moz-extension://12345678-1234-1234-1234-1234567890ab"
+    )
+
+    blocked_web = client.options(
+        "/explain",
+        headers={
+            "Origin": "https://evil.example.com",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    assert "access-control-allow-origin" not in blocked_web.headers

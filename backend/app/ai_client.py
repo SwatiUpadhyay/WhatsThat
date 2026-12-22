@@ -11,9 +11,25 @@ from google.genai import errors as genai_errors
 from google.genai import types
 
 from app.config import settings
+from app.rate_limit import DAILY_QUOTA_MESSAGE
 from app.schemas import ExplainRequest
 
 logger = logging.getLogger("whatsthat.ai")
+
+
+class AIQuotaError(RuntimeError):
+    """Raised when the upstream Gemini API reports quota exhaustion or rate limits."""
+
+
+class UserGeminiKeyError(RuntimeError):
+    """Raised when a user-supplied Gemini API key is rejected by the upstream API."""
+
+
+USER_KEY_REJECTED_MESSAGE = "Your Gemini key was rejected. Check it in Preferences."
+USER_KEY_QUOTA_MESSAGE = (
+    "Your own Gemini API key has reached its quota limit. "
+    "Please try again later or check your key in Google AI Studio."
+)
 
 # System prompt enforcing strict grounding, honesty, anti-injection, and source quoting.
 WHATS_THAT_SYSTEM_PROMPT = """You are WhatsThat, a helpful, grounded reading assistant.
@@ -94,10 +110,10 @@ MODE_INSTRUCTIONS = {
 }
 
 
-def get_genai_client() -> genai.Client:
-    """Create a configured Google GenAI client using settings from config.py."""
-    api_key = settings.gemini_api_key.strip()
-    if not api_key:
+def get_genai_client(api_key: str | None = None) -> genai.Client:
+    """Create a configured Google GenAI client using a user key or server config."""
+    effective_key = api_key if api_key is not None else settings.gemini_api_key.strip()
+    if not effective_key:
         raise RuntimeError(
             "GEMINI_API_KEY is not configured on the backend. "
             "Add your Google AI Studio key to backend/.env."
@@ -108,7 +124,7 @@ def get_genai_client() -> genai.Client:
         if settings.ai_api_url.strip()
         else None
     )
-    return genai.Client(api_key=api_key, http_options=http_options)
+    return genai.Client(api_key=effective_key, http_options=http_options)
 
 
 def build_contents(payload: ExplainRequest) -> list[types.Content]:
@@ -161,39 +177,71 @@ def detect_clarification(text: str) -> bool:
     return "?" in text and any(marker in lowered for marker in markers)
 
 
-def format_friendly_ai_error(exc: Exception) -> str:
-    """Convert raw SDK or HTTP errors into a safe, plain-English message."""
+def is_quota_error(exc: Exception) -> bool:
+    """Return True when an upstream exception indicates Gemini quota or rate limits."""
+    if isinstance(exc, AIQuotaError):
+        return True
+    if isinstance(exc, genai_errors.APIError):
+        status_code = getattr(exc, "code", None)
+        message = str(exc).lower()
+        return status_code == 429 or "resource_exhausted" in message or "quota" in message
+    return False
+
+
+def is_key_rejected_error(exc: Exception) -> bool:
+    """Return True when an upstream exception indicates an invalid or rejected API key."""
+    if isinstance(exc, UserGeminiKeyError):
+        return True
+    if isinstance(exc, genai_errors.APIError):
+        status_code = getattr(exc, "code", None)
+        message = str(exc).lower()
+        if status_code in (401, 403):
+            return True
+        if status_code == 400 and (
+            "api_key_invalid" in message
+            or "api key not valid" in message
+            or "invalid api key" in message
+        ):
+            return True
+    return False
+
+
+def format_friendly_ai_error(exc: Exception, using_user_key: bool = False) -> str:
+    """Convert raw SDK or HTTP errors into a safe, plain-English message without leaking secrets."""
+    if is_key_rejected_error(exc):
+        logger.warning("Gemini API key rejected (using_user_key=%s)", using_user_key)
+        if using_user_key:
+            return USER_KEY_REJECTED_MESSAGE
+        return "The backend AI service is temporarily unavailable. Please try again later."
+
+    if isinstance(exc, AIQuotaError) or is_quota_error(exc):
+        logger.warning(
+            "Gemini quota/rate-limit hit (model=%s, status=%s, using_user_key=%s)",
+            settings.ai_model_name,
+            getattr(exc, "code", 429),
+            using_user_key,
+        )
+        return USER_KEY_QUOTA_MESSAGE if using_user_key else DAILY_QUOTA_MESSAGE
+
     if isinstance(exc, RuntimeError):
-        return str(exc)
+        logger.warning("WhatsThat AI runtime condition: %s", type(exc).__name__)
+        safe_msg = str(exc)
+        if "not configured" in safe_msg.lower() or "empty or safety-filtered" in safe_msg.lower():
+            return safe_msg
+        return "Something went wrong while generating the explanation. Please try again."
 
     if isinstance(exc, genai_errors.APIError):
         status_code = getattr(exc, "code", None)
-        message = str(exc)
-        print(
-            f"[WhatsThat AI Error] model={settings.ai_model_name} "
-            f"status={status_code} detail={message}"
-        )
         logger.warning(
-            "Gemini APIError (model=%s, status=%s): %s",
+            "Gemini APIError (model=%s, status=%s)",
             settings.ai_model_name,
             status_code,
-            message,
         )
-        if status_code == 429 or "RESOURCE_EXHAUSTED" in message or "quota" in message.lower():
-            return (
-                "The AI quota is temporarily busy. "
-                "Please wait a moment and try again."
-            )
-        if status_code == 404 or "NOT_FOUND" in message:
-            return (
-                f"Model '{settings.ai_model_name}' was not found on the Gemini API. "
-                "Update AI_MODEL_NAME in backend/.env."
-            )
-        if status_code in (401, 403):
-            return "The backend AI key was rejected. Please check GEMINI_API_KEY in backend/.env."
+        if status_code == 404:
+            return "The configured AI model is currently unavailable. Please try again later."
         return "The AI service returned an error. Please try again in a moment."
 
-    print(f"[WhatsThat AI Error] {type(exc).__name__}: {exc}")
+    logger.warning("Unexpected AI error: %s", type(exc).__name__)
     return "Something went wrong while generating the explanation. Please try again."
 
 
@@ -238,9 +286,10 @@ def build_system_instruction(payload: ExplainRequest) -> str:
 
 def _prepare_call(
     payload: ExplainRequest,
+    user_api_key: str | None = None,
 ) -> tuple[genai.Client, list[types.Content], types.GenerateContentConfig]:
     """Prepare shared GenAI client, conversation contents, and generation config."""
-    client = get_genai_client()
+    client = get_genai_client(api_key=user_api_key)
     contents = build_contents(payload)
     config = types.GenerateContentConfig(
         system_instruction=build_system_instruction(payload),
@@ -439,9 +488,10 @@ def _strip_trailing_source_line(text: str) -> str:
 def _prepare_greeting_call(
     payload: ExplainRequest,
     opener: str,
+    user_api_key: str | None = None,
 ) -> tuple[genai.Client, list[types.Content], types.GenerateContentConfig]:
     """Prepare a focused Gemini call for small talk when page_title is known."""
-    client = get_genai_client()
+    client = get_genai_client(api_key=user_api_key)
     clean_title = _clean_page_title(payload.page_title)
     context_excerpt = payload.surrounding_text.strip()[:1200] or "(No page snippet provided)"
 
@@ -480,8 +530,8 @@ def _emit_greeting_stream(reply_text: str) -> Iterator[str]:
     )
 
 
-def stream_explanation(payload: ExplainRequest) -> Iterator[str]:
-    """Stream Gemini response chunks as Server-Sent Events."""
+def will_use_gemini(payload: ExplainRequest, user_api_key: str | None = None) -> bool:
+    """Return True if this request requires calling Gemini rather than returning a local greeting."""
     opener = (
         classify_small_talk_opener(payload.selected_text)
         if payload.mode in ("followup", "explain")
@@ -490,12 +540,34 @@ def stream_explanation(payload: ExplainRequest) -> Iterator[str]:
     )
     if opener is not None:
         clean_title = _clean_page_title(payload.page_title)
-        if not clean_title or not settings.gemini_api_key.strip():
+        has_key = bool(user_api_key or settings.gemini_api_key.strip())
+        if not clean_title or not has_key:
+            return False
+    return True
+
+
+def stream_explanation(
+    payload: ExplainRequest,
+    user_api_key: str | None = None,
+) -> Iterator[str]:
+    """Stream Gemini response chunks as Server-Sent Events."""
+    using_user_key = user_api_key is not None
+    opener = (
+        classify_small_talk_opener(payload.selected_text)
+        if payload.mode in ("followup", "explain")
+        and not (payload.mode == "explain" and payload.surrounding_text.strip())
+        else None
+    )
+    if opener is not None:
+        clean_title = _clean_page_title(payload.page_title)
+        if not clean_title or (not using_user_key and not settings.gemini_api_key.strip()):
             yield from _emit_greeting_stream(build_greeting_fallback(opener, clean_title))
             return
 
         try:
-            client, contents, config = _prepare_greeting_call(payload, opener)
+            client, contents, config = _prepare_greeting_call(
+                payload, opener, user_api_key=user_api_key
+            )
             full_parts: list[str] = []
             stream = client.models.generate_content_stream(
                 model=settings.ai_model_name,
@@ -525,12 +597,17 @@ def stream_explanation(payload: ExplainRequest) -> Iterator[str]:
                 }
             )
             return
-        except Exception:  # noqa: BLE001 - fall back to clean greeting if AI call fails
+        except Exception as exc:  # noqa: BLE001 - surface user key errors explicitly
+            if using_user_key and (is_key_rejected_error(exc) or is_quota_error(exc)):
+                yield _sse_event(
+                    {"type": "error", "message": format_friendly_ai_error(exc, using_user_key=True)}
+                )
+                return
             yield from _emit_greeting_stream(build_greeting_fallback(opener, clean_title))
             return
 
     try:
-        client, contents, config = _prepare_call(payload)
+        client, contents, config = _prepare_call(payload, user_api_key=user_api_key)
 
         full_parts: list[str] = []
         stream = client.models.generate_content_stream(
@@ -572,11 +649,47 @@ def stream_explanation(payload: ExplainRequest) -> Iterator[str]:
             }
         )
     except Exception as exc:  # noqa: BLE001 - return clean SSE error to extension
-        yield _sse_event({"type": "error", "message": format_friendly_ai_error(exc)})
+        yield _sse_event(
+            {"type": "error", "message": format_friendly_ai_error(exc, using_user_key=using_user_key)}
+        )
 
 
-def generate_explanation(payload: ExplainRequest) -> tuple[str, str | None, bool]:
+def start_explanation_stream(
+    payload: ExplainRequest,
+    user_api_key: str | None = None,
+) -> Iterator[str]:
+    """Advance stream to its first event so pre-stream key/quota errors map to HTTP statuses."""
+    iterator = stream_explanation(payload, user_api_key=user_api_key)
+    try:
+        first_frame = next(iterator)
+    except StopIteration:
+        return iter(())
+
+    if first_frame.startswith("data: "):
+        try:
+            first_event = json.loads(first_frame[6:].strip())
+        except ValueError:
+            first_event = None
+        if isinstance(first_event, dict) and first_event.get("type") == "error":
+            err_msg = str(first_event.get("message") or "")
+            if err_msg == USER_KEY_REJECTED_MESSAGE:
+                raise UserGeminiKeyError(err_msg)
+            if err_msg in (DAILY_QUOTA_MESSAGE, USER_KEY_QUOTA_MESSAGE):
+                raise AIQuotaError(err_msg)
+
+    def _chained() -> Iterator[str]:
+        yield first_frame
+        yield from iterator
+
+    return _chained()
+
+
+def generate_explanation(
+    payload: ExplainRequest,
+    user_api_key: str | None = None,
+) -> tuple[str, str | None, bool]:
     """Run a non-streaming Gemini call and return (text, supporting_quote, needs_clarification)."""
+    using_user_key = user_api_key is not None
     opener = (
         classify_small_talk_opener(payload.selected_text)
         if payload.mode in ("followup", "explain")
@@ -585,11 +698,13 @@ def generate_explanation(payload: ExplainRequest) -> tuple[str, str | None, bool
     )
     if opener is not None:
         clean_title = _clean_page_title(payload.page_title)
-        if not clean_title or not settings.gemini_api_key.strip():
+        if not clean_title or (not using_user_key and not settings.gemini_api_key.strip()):
             return build_greeting_fallback(opener, clean_title), None, False
 
         try:
-            client, contents, config = _prepare_greeting_call(payload, opener)
+            client, contents, config = _prepare_greeting_call(
+                payload, opener, user_api_key=user_api_key
+            )
             response = client.models.generate_content(
                 model=settings.ai_model_name,
                 contents=contents,
@@ -598,11 +713,12 @@ def generate_explanation(payload: ExplainRequest) -> tuple[str, str | None, bool
             text = _strip_trailing_source_line(response.text or "")
             if text:
                 return text, None, False
-        except Exception:  # noqa: BLE001 - fall back to clean greeting if AI call fails
-            pass
+        except Exception as exc:  # noqa: BLE001 - surface user key errors explicitly
+            if using_user_key and (is_key_rejected_error(exc) or is_quota_error(exc)):
+                raise
         return build_greeting_fallback(opener, clean_title), None, False
 
-    client, contents, config = _prepare_call(payload)
+    client, contents, config = _prepare_call(payload, user_api_key=user_api_key)
 
     response = client.models.generate_content(
         model=settings.ai_model_name,

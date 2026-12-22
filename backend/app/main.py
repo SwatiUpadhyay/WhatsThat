@@ -18,12 +18,20 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 
 from app.ai_client import (
+    AIQuotaError,
+    UserGeminiKeyError,
     format_friendly_ai_error,
     generate_explanation,
-    stream_explanation,
+    start_explanation_stream,
+    will_use_gemini,
 )
 from app.config import settings
-from app.rate_limit import InMemoryRateLimiter, enforce_rate_limit
+from app.rate_limit import (
+    DailyQuotaLimiter,
+    InMemoryRateLimiter,
+    enforce_daily_quota,
+    enforce_rate_limit,
+)
 from app.schemas import (
     ExplainRequest,
     ExplainResponse,
@@ -43,18 +51,42 @@ app = FastAPI(
 # Bounded in-memory storage for thumbs up/down user feedback (prevents memory growth).
 feedback_records: deque[dict] = deque(maxlen=200)
 
-# Only the extension service worker should call this backend, plus local testing tools.
+# Allow only Chrome/Firefox extension origins in browser CORS checks (blocks unrelated third-party websites).
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origin_regex=r"^(chrome-extension|moz-extension)://[a-zA-Z0-9-]+$",
     allow_methods=["GET", "POST", "OPTIONS"],
-    allow_headers=["Content-Type", "X-WhatsThat-Code"],
+    allow_headers=["Content-Type", "X-WhatsThat-Code", "X-User-Gemini-Key"],
 )
 
 rate_limiter = InMemoryRateLimiter(
     max_requests=settings.rate_limit_requests,
     window_seconds=settings.rate_limit_window_seconds,
 )
+
+daily_quota_limiter = DailyQuotaLimiter(
+    max_requests_per_day=settings.daily_request_cap,
+)
+
+
+_USER_GEMINI_KEY_RE = re.compile(r"^[A-Za-z0-9_-]{20,200}$")
+
+
+def extract_user_gemini_key(request: Request) -> str | None:
+    """Validate optional X-User-Gemini-Key header without storing, logging, or echoing it."""
+    raw_value = request.headers.get("x-user-gemini-key")
+    if raw_value is None:
+        return None
+    if not raw_value or raw_value.strip() == "":
+        return None
+
+    # Reject control characters or surrounding/internal whitespace explicitly.
+    if raw_value != raw_value.strip() or not _USER_GEMINI_KEY_RE.fullmatch(raw_value):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid Gemini API key format. Check your key in Preferences.",
+        )
+    return raw_value
 
 
 def verify_access_code(request: Request) -> None:
@@ -127,13 +159,30 @@ async def health_check() -> HealthResponse:
     responses={200: {"model": ExplainResponse}},
 )
 async def explain_text(payload: ExplainRequest, request: Request) -> Response | ExplainResponse:
-    """Validate access code, enforce per-IP rate limits, and stream or return an AI explanation."""
+    """Validate access code & headers, enforce limits, and stream or return an AI explanation."""
     verify_access_code(request)
+    user_api_key = extract_user_gemini_key(request)
     enforce_rate_limit(request, rate_limiter)
 
+    if not user_api_key and will_use_gemini(payload):
+        enforce_daily_quota(daily_quota_limiter)
+
     if payload.stream:
+        try:
+            event_stream = start_explanation_stream(payload, user_api_key=user_api_key)
+        except UserGeminiKeyError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=str(exc),
+            ) from exc
+        except AIQuotaError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=str(exc),
+            ) from exc
+
         return StreamingResponse(
-            stream_explanation(payload),
+            event_stream,
             media_type="text/event-stream",
             headers={
                 "Cache-Control": "no-cache",
@@ -142,15 +191,17 @@ async def explain_text(payload: ExplainRequest, request: Request) -> Response | 
         )
 
     try:
-        explanation, supporting_quote, needs_clarification = generate_explanation(payload)
-    except Exception as exc:  # noqa: BLE001 - map cleanly to HTTP status
-        friendly_message = format_friendly_ai_error(exc)
-        status_code = (
-            status.HTTP_429_TOO_MANY_REQUESTS
-            if "quota" in friendly_message.lower()
+        explanation, supporting_quote, needs_clarification = generate_explanation(
+            payload, user_api_key=user_api_key
+        )
+    except Exception as exc:  # noqa: BLE001 - map cleanly without leaking key or tracebacks
+        friendly_message = format_friendly_ai_error(exc, using_user_key=bool(user_api_key))
+        err_status = (
+            status.HTTP_401_UNAUTHORIZED
+            if user_api_key and friendly_message == "Your Gemini key was rejected. Check it in Preferences."
             else status.HTTP_503_SERVICE_UNAVAILABLE
         )
-        raise HTTPException(status_code=status_code, detail=friendly_message) from exc
+        raise HTTPException(status_code=err_status, detail=friendly_message) from exc
 
     return ExplainResponse(
         status="ok",

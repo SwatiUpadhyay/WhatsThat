@@ -30,9 +30,11 @@ class Settings:
     max_input_chars: int = 1500
     max_context_chars: int = 4000
 
-    # Per-IP rate limits (in-memory for local/single-instance use).
+    # Per-IP rate limits and global UTC daily cap for the shared free-tier key.
+    # Note: In-memory limits reset on serverless cold starts and are per instance.
     rate_limit_requests: int = int(os.getenv("RATE_LIMIT_REQUESTS", "15"))
     rate_limit_window_seconds: int = int(os.getenv("RATE_LIMIT_WINDOW_SECONDS", "60"))
+    daily_request_cap: int = int(os.getenv("DAILY_REQUEST_CAP", "500"))
 
 
 settings = Settings()

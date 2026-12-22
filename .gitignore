@@ -30,3 +30,6 @@ Thumbs.db
 *.zip
 dist/
 build/
+
+# Local personal project report (kept private on disk)
+docs/PROJECT_REPORT.md

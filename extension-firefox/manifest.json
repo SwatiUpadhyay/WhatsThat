@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "WhatsThat",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Select any word or phrase on any web page for a clear, context-aware AI explanation.",
   "icons": {
     "16": "icons/icon16.png",

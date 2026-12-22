@@ -6,16 +6,29 @@
 const BACKEND_BASE_URL = "https://whatsthat-kappa.vercel.app";
 const extApi = typeof browser !== "undefined" ? browser : chrome;
 
-async function getBackendHeaders() {
+const STORAGE_USER_KEY = "whatsThatUserGeminiKey";
+
+async function getBackendHeaders(includeUserGeminiKey = false) {
   const headers = { "Content-Type": "application/json" };
   try {
-    const result = await chrome.storage.local.get(["whatsThatPrefs"]);
+    const keysToRead = includeUserGeminiKey
+      ? ["whatsThatPrefs", STORAGE_USER_KEY]
+      : ["whatsThatPrefs"];
+    const result = await chrome.storage.local.get(keysToRead);
     const code = (result?.whatsThatPrefs?.access_code || "").trim();
     if (code) {
       headers["X-WhatsThat-Code"] = code;
     }
+
+    if (includeUserGeminiKey) {
+      const userKey = (result?.[STORAGE_USER_KEY] || "").trim();
+      const targetUrl = new URL(BACKEND_BASE_URL);
+      if (userKey && targetUrl.protocol === "https:") {
+        headers["X-User-Gemini-Key"] = userKey;
+      }
+    }
   } catch {
-    // Ignore storage read errors and proceed without access code header.
+    // Ignore storage or URL errors and proceed with default headers only.
   }
   return headers;
 }
@@ -87,7 +100,7 @@ chrome.runtime.onConnect.addListener((port) => {
     }, 35000);
 
     try {
-      const headers = await getBackendHeaders();
+      const headers = await getBackendHeaders(true);
       const response = await fetch(`${BACKEND_BASE_URL}/explain`, {
         method: "POST",
         headers,
@@ -213,7 +226,7 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
   }
 
   if (message?.type === "FEEDBACK_REQUEST") {
-    getBackendHeaders()
+    getBackendHeaders(false)
       .then((headers) =>
         fetch(`${BACKEND_BASE_URL}/feedback`, {
           method: "POST",

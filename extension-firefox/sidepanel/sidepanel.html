@@ -255,6 +255,126 @@
         background: var(--wt-accent-hover);
       }
 
+      /* Bring Your Own Gemini Key section */
+      .byok-section {
+        margin-top: 2px;
+        padding-top: 10px;
+        border-top: 1px solid var(--wt-border);
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .byok-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .byok-link {
+        font-size: 0.72rem;
+        font-weight: 600;
+        color: var(--wt-accent);
+        text-decoration: none;
+      }
+
+      .byok-link:hover {
+        text-decoration: underline;
+      }
+
+      .byok-status {
+        font-size: 0.72rem;
+        font-weight: 600;
+        color: #475569;
+      }
+
+      .byok-status.is-active {
+        color: #15803d;
+      }
+
+      .byok-controls {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .byok-input {
+        flex: 1;
+        min-width: 0;
+        padding: 5px 8px;
+        border: 1px solid #cbd5e1;
+        border-radius: 6px;
+        font-size: 0.78rem;
+        color: var(--wt-text);
+        background: var(--wt-surface);
+        outline: none;
+      }
+
+      .byok-input:focus {
+        border-color: var(--wt-accent);
+      }
+
+      .byok-btn {
+        border: 1px solid var(--wt-border);
+        background: var(--wt-surface-alt);
+        color: #334155;
+        border-radius: 6px;
+        padding: 5px 9px;
+        font-size: 0.74rem;
+        font-weight: 600;
+        cursor: pointer;
+        flex-shrink: 0;
+        transition: all 0.15s ease;
+      }
+
+      .byok-btn:hover:not(:disabled) {
+        background: #e2e8f0;
+        color: var(--wt-text);
+      }
+
+      .byok-btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+
+      .byok-btn-save {
+        background: var(--wt-accent-soft);
+        border-color: #c7d2fe;
+        color: var(--wt-accent);
+      }
+
+      .byok-btn-save:hover:not(:disabled) {
+        background: var(--wt-accent);
+        border-color: var(--wt-accent);
+        color: #ffffff;
+      }
+
+      .byok-feedback {
+        display: none;
+        font-size: 0.71rem;
+        line-height: 1.35;
+      }
+
+      .byok-feedback.is-visible {
+        display: block;
+      }
+
+      .byok-feedback.is-error {
+        color: var(--wt-danger);
+      }
+
+      .byok-feedback.is-ok {
+        color: #15803d;
+      }
+
+      .byok-warning {
+        margin: 0;
+        font-size: 0.7rem;
+        line-height: 1.4;
+        color: var(--wt-text-muted);
+      }
+
       /* Active Context Banner */
       .context-banner {
         display: none;
@@ -718,6 +838,34 @@
           placeholder="Optional demo passcode"
           autocomplete="off"
         />
+      </div>
+
+      <div class="byok-section">
+        <div class="byok-header">
+          <label for="setting-user-gemini-key" class="setting-label">Use my own Gemini API key</label>
+          <a
+            href="https://aistudio.google.com/apikey"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="byok-link"
+          >Get free key</a>
+        </div>
+        <div id="user-key-status" class="byok-status">Using shared free-tier key</div>
+        <div class="byok-controls">
+          <input
+            id="setting-user-gemini-key"
+            type="password"
+            class="byok-input"
+            placeholder="Paste Gemini API key"
+            autocomplete="off"
+          />
+          <button id="save-user-key-btn" type="button" class="byok-btn byok-btn-save">Save</button>
+          <button id="remove-user-key-btn" type="button" class="byok-btn" disabled>Remove</button>
+        </div>
+        <div id="user-key-feedback" class="byok-feedback"></div>
+        <p class="byok-warning">
+          Use a free-tier key, never a key with billing, and never a key used for anything else. The key is stored only in this browser.
+        </p>
       </div>
 
       <div class="drawer-footer">

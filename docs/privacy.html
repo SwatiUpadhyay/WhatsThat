@@ -125,12 +125,15 @@
         </ul>
       </div>
 
-      <h2>3. AI Processing & Service Limits</h2>
+      <h2>3. AI Processing &amp; Usage Limits</h2>
       <p>
-        Selected text snippets and nearby context are processed through the backend AI model (such as Google Gemini via the Google AI Studio API or configured free-tier models). These third-party AI services process the text solely to generate your requested explanation. No personal account credentials, passwords, or persistent profiles are attached to the API requests.
+        The hosted WhatsThat demo runs on a <strong>shared free-tier Google Gemini API key</strong>. When you request an explanation, follow-up answer, or summary, the text you submit (your selection or prompt plus page context/title/URL) goes through our backend to Google's Gemini API solely to generate your response. On Google's Gemini API free tier, submitted prompts and outputs may be used by Google in accordance with Google's API terms of service. Because of this, never highlight or submit confidential, proprietary, or sensitive data. No personal account credentials, passwords, or persistent tracking profiles are attached to requests.
       </p>
       <p>
-        To protect shared free-tier resources, the backend enforces a per-IP rate limit of <strong>15 requests per 60 seconds</strong> and a maximum input ceiling of <strong>1,500 characters</strong> per explanation.
+        To protect the shared free-tier quota from abuse, the backend enforces a per-IP rate limit of <strong>15 requests per 60 seconds</strong>, an in-memory UTC daily request cap (returning a calm notice when today's shared limit is reached), and a maximum selection length of <strong>1,500 characters</strong>.
+      </p>
+      <p>
+        <strong>Using Your Own Gemini API Key (Optional):</strong> If you add your own key in Preferences, it is stored solely inside your browser (<code>chrome.storage.local</code>), transmitted only over HTTPS in the <code>X-User-Gemini-Key</code> request header through our backend to Google solely for that individual <code>/explain</code> request (never on feedback requests or inside URLs/bodies), and is never stored, cached, or logged by the backend. Always use a dedicated free-tier key with no billing attached and never reuse a key from other services. Anyone who prefers not to trust our hosted backend with their key or text can self-host the open-source backend using the Deployment Guide in our <a href="https://github.com/SwatiUpadhyay/WhatsThat#deployment-guide" style="color: var(--accent);">GitHub README</a>.
       </p>
 
       <h2>4. User Ratings and Feedback</h2>

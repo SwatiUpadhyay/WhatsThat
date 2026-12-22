@@ -14,7 +14,7 @@ No Python, terminal setup, or API key is required to try the packaged extension 
 
 1. Go to [GitHub Releases](https://github.com/SwatiUpadhyay/WhatsThat/releases) and download the latest package for your browser:
    - **Chrome / Edge / Brave / Opera / Vivaldi:** `whatsthat-v0.1.0.zip`
-   - **Mozilla Firefox:** Install from [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/whatsthat/) or download `whatsthat-firefox-v0.1.1.zip`
+   - **Mozilla Firefox:** Install from [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/whatsthat/) or download `whatsthat-firefox-v0.1.2.zip`
 2. **Chromium Install:**
    - Extract `whatsthat-v0.1.0.zip` into a folder on your computer.
    - Open `chrome://extensions` (or `edge://extensions` / `brave://extensions`).
@@ -36,7 +36,7 @@ No Python, terminal setup, or API key is required to try the packaged extension 
 - **Grounded Citations & Honesty:** Cites supporting snippets from the page and asks one clarifying question when context is insufficient rather than inventing facts.
 - **Custom Depth, Language & Domain Modes:** Switch between **Beginner** (plain analogies) and **Professional** (technical depth), choose from 9 output languages, or enable **Financial & Regulatory** focus in Preferences.
 - **5-Bullet Page Summarizer & Auto-Dismiss Idle Prompt:** Summarize the active page on demand from the panel, or via the once-per-page 3-minute idle prompt (which automatically hides 1.5 seconds after reading/scrolling/selection activity resumes).
-- **Local Caching, Ratings & Optional Access Code:** Caches up to 50 recent explanations locally, supports thumbs up/down feedback, and provides optional `ACCESS_CODE` (`X-WhatsThat-Code`) protection plus per-IP rate limiting.
+- **Local Caching, Optional Own API Key (BYOK) & Feedback:** Caches up to 50 recent explanations locally, supports thumbs up/down feedback, and lets users optionally paste their own free-tier Gemini API key in **Preferences** (stored solely in their browser and forwarded per-request over HTTPS via `X-User-Gemini-Key` without ever being stored or logged by the backend).
 
 ---
 
@@ -80,17 +80,17 @@ No Python, terminal setup, or API key is required to try the packaged extension 
 
 ---
 
-## Benchmark Evaluation & Test Results
+### Metrics Measured (`backend/eval/examples.json` + Pytest)
 
-WhatsThat includes an automated evaluation suite (`backend/eval/run_eval.py`) with 30 multi-domain benchmark scenarios across Science, Technical Documentation, Finance, History, News, Idioms, and Missing-Context cases. Results measured on a 10-example sample (`--limit 10`) using `gemini-3.8-flash`:
+WhatsThat includes an evaluation suite (`backend/eval/run_eval.py`) with 30 multi-domain scenarios across Science, Technical Documentation, Finance, History, News, Idioms, and Missing-Context cases. On the 10-example sample (`--limit 10`, covering Science & Tech scenarios 1–10) using `gemini-3.8-flash`:
 
 | Metric | Score | Details |
 |---|---|---|
-| **Grounded Responses** | **10 / 10 (100.0%)** | Every response cited a supporting passage from the context |
-| **Factual Correctness** | **10 / 10 (100.0%)** | Verified accurate against expected domain facts |
-| **Hallucination Rate** | **0 / 10 (0.0%)** | Zero forbidden inventions or ungrounded claims detected |
-| **Clarification Accuracy** | **10 / 10 (100.0%)** | Accurately tested for missing-context clarification behavior |
-| **Unit & Security Test Pass Rate** | **19 / 19 (100.0%)** | All Pytest API, validation, greeting, acronym, rate-limit, and auth tests passing |
+| **Grounded Responses** | **10 / 10 (100.0%)** | Cited a supporting passage from `<page_context>` |
+| **Factual Correctness** | **10 / 10 (100.0%)** | Matched expected domain keywords with zero forbidden hallucinations |
+| **Hallucination Rate** | **0 / 10 (0.0%)** | Zero forbidden claims detected in the 10-example sample |
+| **Clarification Accuracy (Sample 1–10)** | **10 / 10 (100.0%)** | No false clarifications triggered on answerable Science/Tech passages (rows 26–30 missing-context traps require a full 30-item run) |
+| **Unit & Security Test Pass Rate** | **27 / 27 (100.0%)** | All offline Pytest API, validation, greeting, acronym, quota/daily-cap, BYOK, edge-IP/CORS, rate-limit, and auth tests passing |
 
 ---
 
@@ -167,12 +167,12 @@ python eval/run_eval.py --limit 10
 ## Publishing the Extension
 
 ### 1. GitHub Releases (Free)
-- Package `extension/` into `whatsthat-v0.1.0.zip` (Chromium) and `extension-firefox/` contents (with `manifest.json` at zip root) into `whatsthat-firefox-v0.1.1.zip`.
+- Package `extension/` into `whatsthat-v0.1.0.zip` (Chromium) and `extension-firefox/` contents (with `manifest.json` at zip root) into `whatsthat-firefox-v0.1.2.zip`.
 - Attach both archives to a GitHub Release.
 
 ### 2. Firefox Add-ons — AMO (Free)
 - `extension-firefox/` targets Firefox Desktop (`140.0+`) using `sidebar_action`, `background.scripts`, AMO-safe DOM APIs (`document.createElementNS` / `replaceChildren`), and `data_collection_permissions`.
-- Submit `whatsthat-firefox-v0.1.1.zip` on `addons.mozilla.org/developers/` for free public listing or an Unlisted signed `.xpi`.
+- Submit `whatsthat-firefox-v0.1.2.zip` on `addons.mozilla.org/developers/` for free public listing or an Unlisted signed `.xpi`.
 
 ### 3. Microsoft Edge Add-ons (Free) & Chrome Web Store (Optional)
 - **Microsoft Edge Add-ons:** Free (`$0`) submission using `extension/` unchanged (`whatsthat-v0.1.0.zip`).
@@ -180,9 +180,19 @@ python eval/run_eval.py --limit 10
 
 ---
 
+## Usage Limits & Bring Your Own Key (BYOK)
+
+- **Shared Demo Quota:** By default, the hosted demo backend runs on a **shared free-tier Google Gemini API key** with a UTC daily usage cap (`DAILY_REQUEST_CAP`, default `500` requests per UTC day in memory) and a per-IP burst limit (`15` requests per `60` seconds). If today's shared limit is reached, WhatsThat shows a calm notice asking you to try again tomorrow or use your own free key.
+- **Bring Your Own Key (Optional):** Open **Preferences** in the Side Panel / Firefox sidebar -> **Use my own Gemini API key** to save a dedicated free-tier key from [Google AI Studio](https://aistudio.google.com/apikey) (never a key with billing or shared with other apps).
+  - Stored **only** in your browser (`chrome.storage.local`), sent **only** over HTTPS in the `X-User-Gemini-Key` request header to `/explain` for that single request, and **never** cached, logged, or stored by our backend.
+  - Requests using your own key bypass the backend's shared `DAILY_REQUEST_CAP` while still enforcing input validation and per-IP burst rate limits.
+  - **Self-Hosting Option:** If you prefer not to route your key or page snippets through the hosted demo backend at all, follow the [Deployment Guide](#deployment-guide) below to run your own backend instance cleanly.
+
+---
+
 ## Known Limitations
 
-- **Free-Tier Usage Quota:** Rate limiting defaults to 15 requests per 60 seconds per IP, with a maximum selection length of 1,500 characters. In-memory rate limits reset on serverless cold starts.
+- **Shared Free-Tier Usage Quota:** The hosted demo uses a shared free-tier Gemini key with a per-IP burst limit (15 requests per 60 seconds) and a UTC daily request cap (`DAILY_REQUEST_CAP`), plus a 1,500-character selection ceiling. Both in-memory limits reset on serverless cold starts and are per instance.
 - **Canvas-Rendered Pages & Embedded PDFs:** Standard DOM text selection does not work inside canvas-based editors (such as Google Docs canvas mode) or native PDF plugin viewers.
 - **Firefox Desktop Scope:** The Firefox build uses `sidebar_action` and targets Firefox Desktop (`140.0+`), not Firefox for Android.
 - **Language Coverage:** Supports 9 output languages in Preferences, while automated benchmark testing focuses on English source passages.

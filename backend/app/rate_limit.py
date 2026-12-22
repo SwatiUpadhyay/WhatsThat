@@ -6,10 +6,16 @@ this check to a free distributed store such as Upstash Redis (free tier).
 """
 
 from collections import defaultdict, deque
+from datetime import date, datetime, timezone
 import math
 import time
 
 from fastapi import HTTPException, Request, status
+
+DAILY_QUOTA_MESSAGE = (
+    "WhatsThat has reached today's free usage limit. "
+    "Enter your own free Gemini API key in Preferences or try again tomorrow."
+)
 
 
 class InMemoryRateLimiter:
@@ -59,7 +65,12 @@ class InMemoryRateLimiter:
 
 
 def get_client_ip(request: Request) -> str:
-    """Extract the caller's IP address, respecting proxy headers when deployed."""
+    """Extract caller IP, preferring trusted edge headers over raw X-Forwarded-For."""
+    for header_name in ("x-vercel-forwarded-for", "x-real-ip"):
+        val = request.headers.get(header_name)
+        if val and val.strip():
+            return val.split(",")[0].strip()
+
     forwarded_for = request.headers.get("x-forwarded-for")
     if forwarded_for:
         return forwarded_for.split(",")[0].strip()
@@ -81,4 +92,45 @@ def enforce_rate_limit(request: Request, limiter: InMemoryRateLimiter) -> None:
                 f"Please wait {retry_after} seconds and try again."
             ),
             headers={"Retry-After": str(retry_after)},
+        )
+
+
+class DailyQuotaLimiter:
+    """In-memory UTC daily request cap protecting the shared free-tier Gemini key.
+
+    Note: In-memory counters reset on serverless cold starts and are per instance
+    (not shared across concurrent serverless instances). Pair with provider-side
+    daily quota caps or a shared store (such as Upstash Redis) when scaling.
+    """
+
+    def __init__(self, max_requests_per_day: int) -> None:
+        self.max_requests_per_day = max_requests_per_day
+        self._current_day: date = datetime.now(timezone.utc).date()
+        self._count: int = 0
+
+    def check_and_increment(self) -> bool:
+        """Return True and count the request if under today's UTC cap; otherwise False."""
+        today = datetime.now(timezone.utc).date()
+        if today != self._current_day:
+            self._current_day = today
+            self._count = 0
+
+        if self.max_requests_per_day <= 0 or self._count >= self.max_requests_per_day:
+            return False
+
+        self._count += 1
+        return True
+
+    def reset(self) -> None:
+        """Reset today's request count (useful in unit tests)."""
+        self._current_day = datetime.now(timezone.utc).date()
+        self._count = 0
+
+
+def enforce_daily_quota(limiter: DailyQuotaLimiter) -> None:
+    """Raise a calm HTTP 503 error if today's shared daily usage cap is reached."""
+    if not limiter.check_and_increment():
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=DAILY_QUOTA_MESSAGE,
         )

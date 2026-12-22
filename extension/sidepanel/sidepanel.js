@@ -5,6 +5,7 @@
 const STORAGE_CONVERSATION_KEY = "whatsThatConversation";
 const STORAGE_FEEDBACK_KEY = "whatsThatFeedback";
 const STORAGE_PREFS_KEY = "whatsThatPrefs";
+const STORAGE_USER_KEY = "whatsThatUserGeminiKey";
 
 const DEFAULT_PREFS = {
   depth: "beginner",
@@ -42,6 +43,11 @@ const settingDepth = document.getElementById("setting-depth");
 const settingLanguage = document.getElementById("setting-language");
 const settingNiche = document.getElementById("setting-niche");
 const settingAccessCode = document.getElementById("setting-access-code");
+const settingUserGeminiKey = document.getElementById("setting-user-gemini-key");
+const saveUserKeyBtn = document.getElementById("save-user-key-btn");
+const removeUserKeyBtn = document.getElementById("remove-user-key-btn");
+const userKeyStatusEl = document.getElementById("user-key-status");
+const userKeyFeedbackEl = document.getElementById("user-key-feedback");
 const applySettingsBtn = document.getElementById("apply-settings-btn");
 
 const contextBanner = document.getElementById("context-banner");
@@ -49,6 +55,7 @@ const contextBannerText = document.getElementById("context-banner-text");
 
 let activePort = null;
 let isGenerating = false;
+let userKeyEnding = "";
 
 // --- SVG Icon Builder (No Emojis) ---
 
@@ -340,7 +347,74 @@ function formatPrefsSummary(p) {
   const depthLabel = p.depth === "professional" ? "Professional" : "Beginner";
   const nicheLabel = p.niche_mode === "finance_regulatory" ? "Financial & Regulatory" : "General";
   const codeBadge = (p.access_code || "").trim() ? " · Passcode set" : "";
-  return `${depthLabel} · ${p.target_language || "English"} · ${nicheLabel}${codeBadge}`;
+  const keyBadge = userKeyEnding ? ` · Own key (....${userKeyEnding})` : "";
+  return `${depthLabel} · ${p.target_language || "English"} · ${nicheLabel}${codeBadge}${keyBadge}`;
+}
+
+function updateUserKeyUI(storedKey) {
+  const trimmed = (storedKey || "").trim();
+  userKeyEnding = trimmed.length >= 4 ? trimmed.slice(-4) : "";
+
+  if (userKeyStatusEl) {
+    if (userKeyEnding) {
+      userKeyStatusEl.textContent = `Using your own key (ending ....${userKeyEnding})`;
+      userKeyStatusEl.classList.add("is-active");
+    } else {
+      userKeyStatusEl.textContent = "Using shared free-tier key";
+      userKeyStatusEl.classList.remove("is-active");
+    }
+  }
+  if (removeUserKeyBtn) {
+    removeUserKeyBtn.disabled = !trimmed;
+  }
+  if (settingUserGeminiKey) {
+    settingUserGeminiKey.placeholder = userKeyEnding
+      ? "Saved (paste new key to replace)"
+      : "Paste Gemini API key";
+  }
+  if (activePrefsPill) {
+    activePrefsPill.textContent = formatPrefsSummary(prefs);
+  }
+}
+
+function showUserKeyFeedback(message, isError = false) {
+  if (!userKeyFeedbackEl) return;
+  if (!message) {
+    userKeyFeedbackEl.textContent = "";
+    userKeyFeedbackEl.className = "byok-feedback";
+    return;
+  }
+  userKeyFeedbackEl.textContent = message;
+  userKeyFeedbackEl.className = `byok-feedback is-visible ${isError ? "is-error" : "is-ok"}`;
+}
+
+function saveUserKeyFromUI() {
+  if (!settingUserGeminiKey) return;
+  const candidate = settingUserGeminiKey.value.trim();
+  if (!candidate) {
+    showUserKeyFeedback("Paste your Gemini API key first.", true);
+    return;
+  }
+  if (!/^[A-Za-z0-9_-]{20,200}$/.test(candidate)) {
+    showUserKeyFeedback("That key format looks invalid. Paste the exact key from Google AI Studio.", true);
+    return;
+  }
+
+  chrome.storage.local.set({ [STORAGE_USER_KEY]: candidate }, () => {
+    settingUserGeminiKey.value = "";
+    updateUserKeyUI(candidate);
+    showUserKeyFeedback("Key saved in this browser.", false);
+  });
+}
+
+function removeUserKey() {
+  chrome.storage.local.remove([STORAGE_USER_KEY], () => {
+    if (settingUserGeminiKey) {
+      settingUserGeminiKey.value = "";
+    }
+    updateUserKeyUI("");
+    showUserKeyFeedback("Personal key removed. Using shared free-tier key.", false);
+  });
 }
 
 function applyPrefsToUI(nextPrefs) {
@@ -372,7 +446,9 @@ function setDrawerOpen(isOpen) {
 }
 
 function loadInitialState() {
-  chrome.storage.local.get([STORAGE_CONVERSATION_KEY, STORAGE_PREFS_KEY], (result) => {
+  chrome.storage.local.get([STORAGE_CONVERSATION_KEY, STORAGE_PREFS_KEY, STORAGE_USER_KEY], (result) => {
+    updateUserKeyUI(result && result[STORAGE_USER_KEY]);
+
     if (result && result[STORAGE_PREFS_KEY]) {
       applyPrefsToUI(result[STORAGE_PREFS_KEY]);
     } else {
@@ -388,6 +464,10 @@ function loadInitialState() {
 
 chrome.storage.onChanged.addListener((changes, areaName) => {
   if (areaName !== "local") return;
+
+  if (changes[STORAGE_USER_KEY]) {
+    updateUserKeyUI(changes[STORAGE_USER_KEY].newValue || "");
+  }
 
   if (changes[STORAGE_CONVERSATION_KEY] && !isGenerating) {
     conversationState = changes[STORAGE_CONVERSATION_KEY].newValue || {
@@ -425,7 +505,7 @@ function streamToSidePanel({
   scrollToBottom();
 
   const assistantTurn = { role: "assistant", content: "", supporting_quote: null, rating: null };
-  const { textEl } = renderMessageBubble(assistantTurn);
+  const { bubble, textEl } = renderMessageBubble(assistantTurn);
 
   let streamedText = "";
   if (activePort) {
@@ -466,8 +546,13 @@ function streamToSidePanel({
     } else if (msg.type === "error") {
       loadingIndicator.classList.remove("active");
       setInputsDisabled(false);
-      textEl.textContent = `[Error: ${msg.message || "Could not get explanation."}]`;
-      textEl.style.color = "#dc2626";
+      const actionsBar = bubble.querySelector(".bubble-actions");
+      if (actionsBar) actionsBar.remove();
+      textEl.textContent = msg.message || "Could not get explanation.";
+      textEl.style.color = "#991b1b";
+      bubble.style.backgroundColor = "#fef2f2";
+      bubble.style.borderColor = "#fecaca";
+      scrollToBottom();
       try {
         port.disconnect();
       } catch {}
@@ -760,6 +845,23 @@ if (welcomeSummarizeBtn) {
     el.addEventListener("change", savePrefsFromUI);
   }
 });
+
+if (saveUserKeyBtn) {
+  saveUserKeyBtn.addEventListener("click", saveUserKeyFromUI);
+}
+
+if (removeUserKeyBtn) {
+  removeUserKeyBtn.addEventListener("click", removeUserKey);
+}
+
+if (settingUserGeminiKey) {
+  settingUserGeminiKey.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      saveUserKeyFromUI();
+    }
+  });
+}
 
 // Initial load
 loadInitialState();
